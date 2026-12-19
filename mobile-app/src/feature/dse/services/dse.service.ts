@@ -9,6 +9,7 @@ import {
   CreateIndentInput,
   InstantBillInput,
   SpotBillInput,
+  UpdateInvoiceInput,
   CollectDueInput,
   OnboardPartyInput,
 } from "../types/dse.types";
@@ -39,6 +40,56 @@ export function normalizeProduct(raw: Record<string, unknown>): ProductItem {
     imageUrl: (raw.imageFrontUrl || raw.imageUrl || null) as string | null,
     imageFrontUrl: (raw.imageFrontUrl || raw.imageUrl || null) as string | null,
     isAvailable: raw.isAvailable !== false,
+  };
+}
+
+export function normalizeOrder(raw: Record<string, unknown>): RetailerOrder {
+  const retailerObj = (raw.retailer ?? null) as Record<string, unknown> | null;
+  const dseObj = (raw.dse ?? null) as Record<string, unknown> | null;
+  const items = Array.isArray(raw.items) ? raw.items : [];
+
+  return {
+    id: String(raw.id || ""),
+    invoiceNumber: String(raw.invoiceNumber || ""),
+    retailerId: String(raw.retailerId || retailerObj?.id || ""),
+    retailerShopName: String(
+      raw.retailerShopName ||
+        raw.retailerName ||
+        retailerObj?.shopName ||
+        retailerObj?.name ||
+        "Retailer",
+    ),
+    retailerPhone: String(raw.retailerPhone || retailerObj?.phone || ""),
+    dseName: String(raw.dseName || dseObj?.name || ""),
+    deliveryDate: String(raw.deliveryDate || "").slice(0, 10),
+    billedAt: raw.billedAt ? String(raw.billedAt) : null,
+    status: (raw.status as RetailerOrder["status"]) || "INDENTED",
+    isGstBill: Boolean(raw.isGstBill),
+    previousDueSnapshot: toNum(raw.previousDueSnapshot, 0),
+    taxableSubtotal: toNum(raw.taxableSubtotal, 0),
+    gstAmount: toNum(raw.gstAmount, 0),
+    subtotal: toNum(raw.subtotal, 0),
+    totalPayable: toNum(raw.totalPayable, 0),
+    paidUpi: toNum(raw.paidUpi, 0),
+    paidCash: toNum(raw.paidCash, 0),
+    closingDue: toNum(raw.closingDue, 0),
+    items: items.map((i: Record<string, unknown>) => {
+      const prodObj = (i.product ?? null) as Record<string, unknown> | null;
+      return {
+        productId: String(i.productId || prodObj?.id || ""),
+        productName: String(
+          i.productName || prodObj?.name || "Amul Product",
+        ),
+        skuCode: String(i.skuCode || prodObj?.skuCode || ""),
+        indentedQty: toNum(i.indentedQty, 0),
+        deliveredQty: toNum(i.deliveredQty, 0),
+        unitPrice: toNum(i.unitPrice, 0),
+        gstPercentage: toNum(i.gstPercentage, 0),
+        taxableAmount: toNum(i.taxableAmount, 0),
+        gstAmount: toNum(i.gstAmount, 0),
+        lineTotal: toNum(i.lineTotal, 0),
+      };
+    }),
   };
 }
 
@@ -148,42 +199,7 @@ export const dseService = {
   async listOrders(): Promise<RetailerOrder[]> {
     const res = await apiClient.get(DSE_ENDPOINTS.ORDERS);
     const list = res.data?.orders ?? res.data?.data ?? [];
-    return (Array.isArray(list) ? list : []).map(
-      (o: Record<string, unknown>) => {
-        const items = Array.isArray(o.items) ? o.items : [];
-        return {
-          id: String(o.id || ""),
-          invoiceNumber: String(o.invoiceNumber || ""),
-          retailerId: String(o.retailerId || ""),
-          retailerShopName: String(
-            o.retailerShopName || o.retailerName || "Retailer",
-          ),
-          deliveryDate: String(o.deliveryDate || "").slice(0, 10),
-          status: (o.status as RetailerOrder["status"]) || "INDENTED",
-          isGstBill: Boolean(o.isGstBill),
-          previousDueSnapshot: toNum(o.previousDueSnapshot, 0),
-          taxableSubtotal: toNum(o.taxableSubtotal, 0),
-          gstAmount: toNum(o.gstAmount, 0),
-          subtotal: toNum(o.subtotal, 0),
-          totalPayable: toNum(o.totalPayable, 0),
-          paidUpi: toNum(o.paidUpi, 0),
-          paidCash: toNum(o.paidCash, 0),
-          closingDue: toNum(o.closingDue, 0),
-          items: items.map((i: Record<string, unknown>) => ({
-            productId: String(i.productId || ""),
-            productName: String(i.productName || "Amul Product"),
-            skuCode: String(i.skuCode || ""),
-            indentedQty: toNum(i.indentedQty, 0),
-            deliveredQty: toNum(i.deliveredQty, 0),
-            unitPrice: toNum(i.unitPrice, 0),
-            gstPercentage: toNum(i.gstPercentage, 0),
-            taxableAmount: toNum(i.taxableAmount, 0),
-            gstAmount: toNum(i.gstAmount, 0),
-            lineTotal: toNum(i.lineTotal, 0),
-          })),
-        };
-      },
-    );
+    return (Array.isArray(list) ? list : []).map(normalizeOrder);
   },
 
   async createIndent(input: CreateIndentInput) {
@@ -206,7 +222,9 @@ export const dseService = {
     return res.data;
   },
 
-  async convertIndentToInstantBill(input: InstantBillInput) {
+  async convertIndentToInstantBill(
+    input: InstantBillInput,
+  ): Promise<RetailerOrder> {
     const deliveredItems = input.deliveredItems
       .map((line) => {
         const upc = Math.max(1, line.unitsPerCrate || 24);
@@ -231,10 +249,14 @@ export const dseService = {
         notes: input.notes,
       },
     );
-    return res.data;
+    const rawOrder = (res.data?.order ?? res.data?.data ?? res.data) as Record<
+      string,
+      unknown
+    >;
+    return normalizeOrder(rawOrder);
   },
 
-  async createSpotBill(input: SpotBillInput) {
+  async createSpotBill(input: SpotBillInput): Promise<RetailerOrder> {
     const deliveredItems = input.deliveredItems
       .map((line) => {
         const upc = Math.max(1, line.unitsPerCrate || 24);
@@ -257,7 +279,43 @@ export const dseService = {
       paidCash: input.paidCash.toFixed(2),
       notes: input.notes,
     });
-    return res.data;
+    const rawOrder = (res.data?.order ?? res.data?.data ?? res.data) as Record<
+      string,
+      unknown
+    >;
+    return normalizeOrder(rawOrder);
+  },
+
+  async updateInvoice(input: UpdateInvoiceInput): Promise<RetailerOrder> {
+    const deliveredItems = input.deliveredItems
+      .map((line) => {
+        const upc = Math.max(1, line.unitsPerCrate || 24);
+        const deliveredQty =
+          line.totalUnits !== undefined
+            ? line.totalUnits
+            : line.cratesQty * upc + line.looseUnitsQty;
+        return {
+          productId: line.productId,
+          deliveredQty,
+        };
+      })
+      .filter((i) => i.deliveredQty >= 0);
+
+    const res = await apiClient.put(
+      DSE_ENDPOINTS.UPDATE_INVOICE(input.orderId),
+      {
+        isGstBill: Boolean(input.isGstBill),
+        deliveredItems,
+        paidUpi: input.paidUpi.toFixed(2),
+        paidCash: input.paidCash.toFixed(2),
+        notes: input.notes,
+      },
+    );
+    const rawOrder = (res.data?.order ?? res.data?.data ?? res.data) as Record<
+      string,
+      unknown
+    >;
+    return normalizeOrder(rawOrder);
   },
 
   async collectStandaloneDue(input: CollectDueInput) {
@@ -291,7 +349,7 @@ export const dseService = {
       role: input.role,
       name: input.name.trim(),
       phone: input.phone.trim(),
-      password: input.password || "Amul@2026!",
+      password: input.password,
       address: input.address || "Howrah Beat",
     };
     if (input.role === "RETAILER") {

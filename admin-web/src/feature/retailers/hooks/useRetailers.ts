@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   RetailerShop,
+  DseOption,
   OnboardRetailerPayload,
   CollectDuePayload,
   LedgerPassbookEntry,
@@ -11,6 +12,8 @@ import { retailersService } from "../services/retailers.service";
 
 export function useRetailers() {
   const [retailers, setRetailers] = useState<RetailerShop[]>([]);
+  const [dseOptions, setDseOptions] = useState<DseOption[]>([]);
+  const [currentUserRole, setCurrentUserRole] = useState<string>("ADMIN");
   const [activeTab, setActiveTab] = useState<"ALL" | "DIRECT">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -26,6 +29,19 @@ export function useRetailers() {
     [],
   );
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem("amul_user");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.role) setCurrentUserRole(String(parsed.role));
+      }
+    } catch {
+      // ignore parse errors
+    }
+  }, []);
 
   const loadRetailers = useCallback(async () => {
     setLoading(true);
@@ -48,11 +64,19 @@ export function useRetailers() {
     loadRetailers();
   }, [loadRetailers]);
 
+  useEffect(() => {
+    if (currentUserRole !== "ADMIN") return;
+    retailersService
+      .listDses()
+      .then((list) => setDseOptions(list))
+      .catch(() => setDseOptions([]));
+  }, [currentUserRole]);
+
   const handleOnboardRetailer = async (payload: OnboardRetailerPayload) => {
     await retailersService.onboardRetailer(payload);
     setIsOnboardOpen(false);
     setFeedback(
-      `Retailer "${payload.shopName}" onboarded in MySQL with ₹0.00 Khata due.`,
+      `Retailer "${payload.shopName}" onboarded successfully with ₹0.00 Khata due.`,
     );
     await loadRetailers();
   };
@@ -61,7 +85,7 @@ export function useRetailers() {
     const res = await retailersService.collectStandaloneDue(payload);
     setCollectDueTarget(null);
     setFeedback(
-      `Khata payment recorded in MySQL. Updated balance: ₹${res.currentDue}`,
+      `Khata payment recorded successfully. Updated balance: ₹${res.currentDue}`,
     );
     await loadRetailers();
   };
@@ -88,6 +112,8 @@ export function useRetailers() {
 
   return {
     retailers: filteredRetailers,
+    dseOptions,
+    currentUserRole,
     activeTab,
     setActiveTab,
     searchQuery,

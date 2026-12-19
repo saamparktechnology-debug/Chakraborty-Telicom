@@ -53,6 +53,21 @@ export const spotBillBodySchema = z.object({
   idempotencyKey: z.string().max(80).optional(),
 });
 
+export const updateInvoiceBodySchema = z.object({
+  isGstBill: z.boolean().default(false),
+  deliveredItems: z
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        deliveredQty: z.number().int().min(0).max(10000),
+      }),
+    )
+    .min(1),
+  paidUpi: z.union([z.string(), z.number()]).default("0.00"),
+  paidCash: z.union([z.string(), z.number()]).default("0.00"),
+  notes: z.string().max(300).optional(),
+});
+
 export const collectDueBodySchema = z.object({
   retailerId: z.string().uuid(),
   paidUpi: z.union([z.string(), z.number()]).default("0.00"),

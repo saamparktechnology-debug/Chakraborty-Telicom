@@ -1,6 +1,7 @@
 import { apiRequest } from '@/lib/api';
 import {
   RetailerShop,
+  DseOption,
   OnboardRetailerPayload,
   CollectDuePayload,
   LedgerPassbookEntry,
@@ -13,6 +14,11 @@ export const retailersService = {
       `/users/retailers${query}`
     );
     return res.retailers;
+  },
+
+  async listDses(): Promise<DseOption[]> {
+    const res = await apiRequest<{ success: boolean; dses: DseOption[] }>('/users/dse');
+    return res.dses || [];
   },
 
   async onboardRetailer(payload: OnboardRetailerPayload): Promise<RetailerShop> {

@@ -25,6 +25,15 @@ export class UsersService {
         ? actor.id
         : input.assignedDseId || null;
 
+    if (assignedDseId) {
+      const dseRecord = await prisma.user.findFirst({
+        where: { id: assignedDseId, role: Role.DSE, isActive: true },
+      });
+      if (!dseRecord) {
+        throw new AppError(400, 'INVALID_DSE', 'Selected DSE account does not exist or is inactive.');
+      }
+    }
+
     const passwordHash = AuthService.hashPassword(input.password);
 
     return await prisma.$transaction(async (tx) => {
@@ -81,6 +90,53 @@ export class UsersService {
         address: created.address,
       };
     });
+  }
+
+  async resetUserPassword(actor: AuthenticatedUser, targetUserId: string, newPassword: string) {
+    const target = await prisma.user.findUnique({ where: { id: targetUserId } });
+    if (!target || !target.isActive) {
+      throw new AppError(404, 'USER_NOT_FOUND', 'Target user account not found or inactive.');
+    }
+
+    if (actor.role === Role.DSE) {
+      const isAllowedRole = target.role === Role.RETAILER || target.role === Role.CUSTOMER;
+      const isAssignedToDse = target.assignedDseId === actor.id;
+      if (!isAllowedRole || !isAssignedToDse) {
+        throw new AppError(
+          403,
+          'FORBIDDEN',
+          'DSE can only reset passwords for Retailers and Customers assigned to their beat.',
+        );
+      }
+    }
+
+    const newPasswordHash = AuthService.hashPassword(newPassword);
+
+    await prisma.user.update({
+      where: { id: target.id },
+      data: {
+        passwordHash: newPasswordHash,
+        mfaSecret: null,
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+      },
+    });
+
+    try {
+      await prisma.authSession.updateMany({
+        where: { userId: target.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    } catch {
+      // Ignore if auth_sessions table is not present
+    }
+
+    return {
+      userId: target.id,
+      phone: target.phone,
+      role: target.role,
+      message: `Password for ${target.shopName || target.name} (${target.phone}) has been reset successfully.`,
+    };
   }
 
   async listDses() {

@@ -9,13 +9,22 @@ import {
   ActivityIndicator,
   RefreshControl,
   Platform,
+  Keyboard,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { AppHeader } from "../../components/AppHeader";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useDseWorkspace } from "./hooks/useDseWorkspace";
-import { DseActiveTab } from "./types/dse.types";
+import { DseActiveTab, RetailerOrder } from "./types/dse.types";
+import { ThermalReceiptModal } from "./components/ThermalReceiptModal";
+
+type BillMode = "SPOT_BILL" | "SETTLE_INDENT" | "COLLECT_DUE" | "INVOICES";
+
+function getTomorrowIso(): string {
+  const d = new Date(Date.now() + 86400000);
+  return d.toISOString().slice(0, 10);
+}
 
 export default function DseFeatureScreen() {
   const theme = useAuthStore((s) => s.theme);
@@ -33,36 +42,41 @@ export default function DseFeatureScreen() {
     submitting,
     error,
     feedback,
+    setError,
+    setFeedback,
     refresh,
     submitIndent,
     submitInstantBill,
     submitSpotBill,
+    submitUpdateInvoice,
     submitCollectDue,
     submitCustomerDrop,
     submitOnboardParty,
   } = useDseWorkspace();
 
   // Sub-mode inside BILLING tab
-  const [billMode, setBillMode] = useState<
-    "SETTLE_INDENT" | "SPOT_BILL" | "COLLECT_DUE"
-  >("SPOT_BILL");
+  const [billMode, setBillMode] = useState<BillMode>("SPOT_BILL");
   const [isGstBill, setIsGstBill] = useState<boolean>(true);
   const [customerDropGst, setCustomerDropGst] = useState<boolean>(false);
 
-  // Selected Retailer / Order state
+  // Selected Retailer / Order / Edit Invoice state
   const [selectedRetailerId, setSelectedRetailerId] = useState<string>("");
   const [selectedOrderId, setSelectedOrderId] = useState<string>("");
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [cratesMap, setCratesMap] = useState<Record<string, string>>({});
   const [looseMap, setLooseMap] = useState<Record<string, string>>({});
-  const [paidUpi, setPaidUpi] = useState<string>("0");
-  const [paidCash, setPaidCash] = useState<string>("0");
+  const [paidUpi, setPaidUpi] = useState<string>("");
+  const [paidCash, setPaidCash] = useState<string>("");
   const [billNotes, setBillNotes] = useState<string>("");
 
+  // Thermal Receipt Modal & Last Billed Order
+  const [receiptOrder, setReceiptOrder] = useState<RetailerOrder | null>(null);
+  const [lastBilledOrder, setLastBilledOrder] = useState<RetailerOrder | null>(
+    null,
+  );
+
   // Next-day Indent Date
-  const [indentDate, setIndentDate] = useState(() => {
-    const d = new Date(Date.now() + 86400000);
-    return d.toISOString().slice(0, 10);
-  });
+  const [indentDate, setIndentDate] = useState<string>(getTomorrowIso);
 
   // Onboarding state
   const [onboardRole, setOnboardRole] = useState<"RETAILER" | "CUSTOMER">(
@@ -72,6 +86,9 @@ export default function DseFeatureScreen() {
   const [partyShop, setPartyShop] = useState("");
   const [partyPhone, setPartyPhone] = useState("");
   const [partyAddress, setPartyAddress] = useState("");
+  const [partyPassword, setPartyPassword] = useState("");
+  const [showPartyPassword, setShowPartyPassword] = useState(false);
+  const [onboardError, setOnboardError] = useState<string | null>(null);
   const [subProductId, setSubProductId] = useState("");
   const [subDailyQty, setSubDailyQty] = useState("2");
 
@@ -86,6 +103,11 @@ export default function DseFeatureScreen() {
     [orders],
   );
 
+  const deliveredInvoices = useMemo(
+    () => orders.filter((o) => o.status === "DELIVERED"),
+    [orders],
+  );
+
   const activeIndentOrder = useMemo(() => {
     return (
       pendingIndents.find((o) => o.id === selectedOrderId) ||
@@ -94,19 +116,33 @@ export default function DseFeatureScreen() {
     );
   }, [pendingIndents, selectedOrderId]);
 
+  const editingOrder = useMemo(() => {
+    if (!editingOrderId) return null;
+    return deliveredInvoices.find((o) => o.id === editingOrderId) || null;
+  }, [deliveredInvoices, editingOrderId]);
+
   const getAvailableVehicleUnits = (productId: string): number => {
     return vehicleStockMap[productId]?.liveQty ?? 0;
   };
 
-  const formatStockBadge = (productId: string, unitsPerCrate: number) => {
-    const row = vehicleStockMap[productId];
-    const qty = row ? row.liveQty : 0;
-    const c = Math.floor(qty / Math.max(1, unitsPerCrate));
-    const l = qty % Math.max(1, unitsPerCrate);
+  const formatStockBadge = (qty: number, unitsPerCrate: number) => {
+    const upc = Math.max(1, unitsPerCrate);
+    const c = Math.floor(qty / upc);
+    const l = qty % upc;
     return `${qty} units (${c}C + ${l}L)`;
   };
 
-  // Spot Bill / Indent Live Calculation
+  // Map of productId -> previously billed deliveredQty when editing an invoice
+  const editingOldQtyMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    if (!editingOrder) return map;
+    for (const item of editingOrder.items) {
+      map[item.productId] = item.deliveredQty;
+    }
+    return map;
+  }, [editingOrder]);
+
+  // Spot Bill / Edit Invoice Live Calculation
   const spotCalculation = useMemo(() => {
     let enteredTotal = 0;
     let taxableTotal = 0;
@@ -131,7 +167,9 @@ export default function DseFeatureScreen() {
       }
     }
 
-    const prevDue = activeRetailer?.currentRunningDue || 0;
+    const prevDue = editingOrder
+      ? editingOrder.previousDueSnapshot
+      : activeRetailer?.currentRunningDue || 0;
     const upi = parseFloat(paidUpi || "0") || 0;
     const cash = parseFloat(paidCash || "0") || 0;
     const closingDue = prevDue + enteredTotal - (upi + cash);
@@ -149,39 +187,110 @@ export default function DseFeatureScreen() {
     looseMap,
     isGstBill,
     activeRetailer,
+    editingOrder,
     paidUpi,
     paidCash,
   ]);
 
-  const resetInputs = () => {
+  const resetBillingInputs = () => {
     setCratesMap({});
     setLooseMap({});
-    setPaidUpi("0");
-    setPaidCash("0");
+    setPaidUpi("");
+    setPaidCash("");
+    setBillNotes("");
+    setSelectedOrderId("");
+    setEditingOrderId(null);
+  };
+
+  const resetOnboardInputs = () => {
+    setPartyName("");
+    setPartyShop("");
+    setPartyPhone("");
+    setPartyAddress("");
+    setPartyPassword("");
+    setShowPartyPassword(false);
+    setSubProductId("");
+    setSubDailyQty("2");
+    setOnboardError(null);
+  };
+
+  const handleTabChange = (nextTab: DseActiveTab) => {
+    resetBillingInputs();
+    resetOnboardInputs();
+    setIndentDate(getTomorrowIso());
+    setError(null);
+    setFeedback(null);
+    setActiveTab(nextTab);
+  };
+
+  const handleBillModeChange = (nextMode: BillMode) => {
+    resetBillingInputs();
+    setError(null);
+    setBillMode(nextMode);
+  };
+
+  const handleOnboardRoleChange = (nextRole: "RETAILER" | "CUSTOMER") => {
+    resetOnboardInputs();
+    setError(null);
+    setOnboardRole(nextRole);
+  };
+
+  const startEditingInvoice = (ord: RetailerOrder) => {
+    setReceiptOrder(null);
+    setError(null);
+    setFeedback(null);
+
+    const nextCrates: Record<string, string> = {};
+    const nextLoose: Record<string, string> = {};
+
+    for (const item of ord.items) {
+      if (item.deliveredQty <= 0) continue;
+      const prod = products.find((p) => p.id === item.productId);
+      const upc = Math.max(1, prod?.unitsPerCrate || 24);
+      const crates = Math.floor(item.deliveredQty / upc);
+      const loose = item.deliveredQty % upc;
+      if (crates > 0) nextCrates[item.productId] = String(crates);
+      if (loose > 0) nextLoose[item.productId] = String(loose);
+    }
+
+    setActiveTab("BILLING");
+    setBillMode("INVOICES");
+    setEditingOrderId(ord.id);
+    setIsGstBill(ord.isGstBill);
+    setCratesMap(nextCrates);
+    setLooseMap(nextLoose);
+    setPaidUpi(ord.paidUpi > 0 ? String(ord.paidUpi) : "");
+    setPaidCash(ord.paidCash > 0 ? String(ord.paidCash) : "");
     setBillNotes("");
   };
 
   const handleSpotBillSubmit = async () => {
     if (!activeRetailer) return;
+    Keyboard.dismiss();
     const deliveredItems = products.map((p) => ({
       productId: p.id,
       cratesQty: parseInt(cratesMap[p.id] || "0", 10) || 0,
       looseUnitsQty: parseInt(looseMap[p.id] || "0", 10) || 0,
       unitsPerCrate: p.unitsPerCrate,
     }));
-    const ok = await submitSpotBill({
+    const createdOrder = await submitSpotBill({
       retailerId: activeRetailer.id,
       isGstBill,
       deliveredItems,
       paidUpi: parseFloat(paidUpi || "0") || 0,
       paidCash: parseFloat(paidCash || "0") || 0,
-      notes: billNotes || undefined,
+      notes: billNotes.trim() || undefined,
     });
-    if (ok) resetInputs();
+    if (createdOrder) {
+      resetBillingInputs();
+      setLastBilledOrder(createdOrder);
+      setReceiptOrder(createdOrder);
+    }
   };
 
   const handleSettleIndentSubmit = async () => {
     if (!activeIndentOrder) return;
+    Keyboard.dismiss();
     const deliveredItems = activeIndentOrder.items.map((item) => {
       const prod = products.find((p) => p.id === item.productId);
       const upc = prod?.unitsPerCrate || 24;
@@ -200,19 +309,63 @@ export default function DseFeatureScreen() {
       };
     });
 
-    const ok = await submitInstantBill({
+    const settledOrder = await submitInstantBill({
       orderId: activeIndentOrder.id,
       isGstBill,
       deliveredItems,
       paidUpi: parseFloat(paidUpi || "0") || 0,
       paidCash: parseFloat(paidCash || "0") || 0,
-      notes: billNotes || undefined,
+      notes: billNotes.trim() || undefined,
     });
-    if (ok) resetInputs();
+    if (settledOrder) {
+      resetBillingInputs();
+      setLastBilledOrder(settledOrder);
+      setReceiptOrder(settledOrder);
+    }
+  };
+
+  const handleUpdateInvoiceSubmit = async () => {
+    if (!editingOrder) return;
+    Keyboard.dismiss();
+    const deliveredItems = products.map((p) => ({
+      productId: p.id,
+      cratesQty: parseInt(cratesMap[p.id] || "0", 10) || 0,
+      looseUnitsQty: parseInt(looseMap[p.id] || "0", 10) || 0,
+      unitsPerCrate: p.unitsPerCrate,
+    }));
+
+    const updatedOrder = await submitUpdateInvoice({
+      orderId: editingOrder.id,
+      isGstBill,
+      deliveredItems,
+      paidUpi: parseFloat(paidUpi || "0") || 0,
+      paidCash: parseFloat(paidCash || "0") || 0,
+      notes: billNotes.trim() || undefined,
+    });
+    if (updatedOrder) {
+      resetBillingInputs();
+      setLastBilledOrder(updatedOrder);
+      setReceiptOrder(updatedOrder);
+    }
+  };
+
+  const handleCollectDueSubmit = async () => {
+    if (!activeRetailer) return;
+    Keyboard.dismiss();
+    const ok = await submitCollectDue({
+      retailerId: activeRetailer.id,
+      paidUpi: parseFloat(paidUpi || "0") || 0,
+      paidCash: parseFloat(paidCash || "0") || 0,
+      notes: billNotes.trim() || undefined,
+    });
+    if (ok) {
+      resetBillingInputs();
+    }
   };
 
   const handleCreateIndentSubmit = async () => {
     if (!activeRetailer) return;
+    Keyboard.dismiss();
     const items = products.map((p) => ({
       productId: p.id,
       cratesQty: parseInt(cratesMap[p.id] || "0", 10) || 0,
@@ -224,7 +377,10 @@ export default function DseFeatureScreen() {
       deliveryDate: indentDate,
       items,
     });
-    if (ok) resetInputs();
+    if (ok) {
+      resetBillingInputs();
+      setIndentDate(getTomorrowIso());
+    }
   };
 
   const cardBg = isDark ? "#1E293B" : "#FFFFFF";
@@ -239,6 +395,13 @@ export default function DseFeatureScreen() {
     { key: "INDENT", label: "📦 Next-Day Indent" },
     { key: "BEAT", label: "🚚 My Vehicle Stock" },
     { key: "ONBOARD", label: "＋ Onboard Party" },
+  ];
+
+  const BILL_MODES: ReadonlyArray<readonly [BillMode, string]> = [
+    ["SPOT_BILL", "Spot Bill"],
+    ["SETTLE_INDENT", "Settle Indent"],
+    ["INVOICES", `Invoices (${deliveredInvoices.length})`],
+    ["COLLECT_DUE", "Collect Due"],
   ];
 
   return (
@@ -263,7 +426,7 @@ export default function DseFeatureScreen() {
             return (
               <TouchableOpacity
                 key={t.key}
-                onPress={() => setActiveTab(t.key)}
+                onPress={() => handleTabChange(t.key)}
                 style={[
                   styles.tabPill,
                   active
@@ -311,11 +474,19 @@ export default function DseFeatureScreen() {
 
         {feedback ? (
           <View style={styles.feedbackBanner}>
-            <Text style={styles.feedbackText}>{feedback}</Text>
+            <Text style={[styles.feedbackText, { flex: 1 }]}>{feedback}</Text>
+            {lastBilledOrder && activeTab === "BILLING" ? (
+              <TouchableOpacity
+                onPress={() => setReceiptOrder(lastBilledOrder)}
+                style={styles.quickPrintPill}
+              >
+                <Text style={styles.quickPrintPillText}>🖨️ Print Bill</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         ) : null}
 
-        {/* TAB 1: INSTANT BILLING, SPOT BILL & DUE COLLECTION */}
+        {/* TAB 1: INSTANT BILLING, SPOT BILL, INVOICES & DUE COLLECTION */}
         {activeTab === "BILLING" && (
           <View
             style={[
@@ -324,24 +495,27 @@ export default function DseFeatureScreen() {
             ]}
           >
             {/* Sub-mode switcher */}
-            <View style={styles.subModeRow}>
-              {(
-                [
-                  ["SETTLE_INDENT", "Settle Indent"],
-                  ["SPOT_BILL", "Spot Delivery Bill"],
-                  ["COLLECT_DUE", "Collect Old Due"],
-                ] as const
-              ).map(([key, label]) => {
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.subModeScroll}
+              style={{ marginBottom: 14 }}
+            >
+              {BILL_MODES.map(([key, label]) => {
                 const active = billMode === key;
                 return (
                   <TouchableOpacity
                     key={key}
-                    onPress={() => setBillMode(key)}
+                    onPress={() => handleBillModeChange(key)}
                     style={[
-                      styles.subModeBtn,
+                      styles.subModeChip,
                       active
                         ? { backgroundColor: "#E11D48" }
-                        : { backgroundColor: inputBg },
+                        : {
+                            backgroundColor: inputBg,
+                            borderColor: borderCol,
+                            borderWidth: 1,
+                          },
                     ]}
                   >
                     <Text
@@ -356,10 +530,12 @@ export default function DseFeatureScreen() {
                   </TouchableOpacity>
                 );
               })}
-            </View>
+            </ScrollView>
 
             {/* GST vs Non-GST Billing Mode Toggle */}
-            {billMode !== "COLLECT_DUE" && (
+            {(billMode === "SPOT_BILL" ||
+              billMode === "SETTLE_INDENT" ||
+              (billMode === "INVOICES" && editingOrder)) && (
               <View
                 style={[
                   styles.gstToggleBox,
@@ -415,7 +591,7 @@ export default function DseFeatureScreen() {
             )}
 
             {/* Retailer Selector */}
-            {billMode !== "SETTLE_INDENT" && (
+            {(billMode === "SPOT_BILL" || billMode === "COLLECT_DUE") && (
               <>
                 <Text style={[styles.sectionLabel, { color: textPrimary }]}>
                   Select Retailer Shop
@@ -515,7 +691,7 @@ export default function DseFeatureScreen() {
                             ]}
                           >
                             🚚 Vehicle Stock:{" "}
-                            {formatStockBadge(p.id, p.unitsPerCrate)}
+                            {formatStockBadge(availUnits, p.unitsPerCrate)}
                             {requestedUnits > 0
                               ? ` • Billing: ${requestedUnits}`
                               : ""}
@@ -659,6 +835,24 @@ export default function DseFeatureScreen() {
                   ]}
                 />
 
+                <Text style={[styles.fieldLabel, { color: textPrimary }]}>
+                  Notes (Optional)
+                </Text>
+                <TextInput
+                  value={billNotes}
+                  onChangeText={setBillNotes}
+                  placeholder="Optional remark or payment reference"
+                  placeholderTextColor="#94A3B8"
+                  style={[
+                    styles.fullInput,
+                    {
+                      backgroundColor: inputBg,
+                      color: textPrimary,
+                      borderColor: borderCol,
+                    },
+                  ]}
+                />
+
                 <TouchableOpacity
                   onPress={handleSpotBillSubmit}
                   disabled={submitting}
@@ -668,8 +862,8 @@ export default function DseFeatureScreen() {
                     <ActivityIndicator color="#FFFFFF" />
                   ) : (
                     <Text style={styles.primaryBtnText}>
-                      Post Atomic {isGstBill ? "GST" : "Non-GST"} Spot Bill &
-                      Deduct Vehicle Stock
+                      Post Atomic {isGstBill ? "GST" : "Non-GST"} Spot Bill &amp;
+                      Print Receipt
                     </Text>
                   )}
                 </TouchableOpacity>
@@ -687,8 +881,8 @@ export default function DseFeatureScreen() {
                       paddingVertical: 16,
                     }}
                   >
-                    No pending INDENTED orders found. Use Spot Delivery Bill to
-                    bill directly.
+                    No pending INDENTED orders found. Use Spot Bill to bill
+                    directly.
                   </Text>
                 ) : (
                   <>
@@ -702,7 +896,14 @@ export default function DseFeatureScreen() {
                         return (
                           <TouchableOpacity
                             key={ord.id}
-                            onPress={() => setSelectedOrderId(ord.id)}
+                            onPress={() => {
+                              setSelectedOrderId(ord.id);
+                              setCratesMap({});
+                              setLooseMap({});
+                              setPaidUpi("");
+                              setPaidCash("");
+                              setBillNotes("");
+                            }}
                             style={[
                               styles.shopChip,
                               selected
@@ -775,7 +976,7 @@ export default function DseFeatureScreen() {
                                 ]}
                               >
                                 🚚 Vehicle Stock:{" "}
-                                {formatStockBadge(item.productId, upc)}
+                                {formatStockBadge(availUnits, upc)}
                               </Text>
                             </View>
                           </View>
@@ -790,6 +991,8 @@ export default function DseFeatureScreen() {
                       value={paidUpi}
                       onChangeText={setPaidUpi}
                       keyboardType="decimal-pad"
+                      placeholder="0.00"
+                      placeholderTextColor="#94A3B8"
                       style={[
                         styles.fullInput,
                         {
@@ -807,6 +1010,26 @@ export default function DseFeatureScreen() {
                       value={paidCash}
                       onChangeText={setPaidCash}
                       keyboardType="decimal-pad"
+                      placeholder="0.00"
+                      placeholderTextColor="#94A3B8"
+                      style={[
+                        styles.fullInput,
+                        {
+                          backgroundColor: inputBg,
+                          color: textPrimary,
+                          borderColor: borderCol,
+                        },
+                      ]}
+                    />
+
+                    <Text style={[styles.fieldLabel, { color: textPrimary }]}>
+                      Notes (Optional)
+                    </Text>
+                    <TextInput
+                      value={billNotes}
+                      onChangeText={setBillNotes}
+                      placeholder="Optional remark"
+                      placeholderTextColor="#94A3B8"
                       style={[
                         styles.fullInput,
                         {
@@ -825,17 +1048,466 @@ export default function DseFeatureScreen() {
                         submitting && { opacity: 0.7 },
                       ]}
                     >
-                      <Text style={styles.primaryBtnText}>
-                        Convert Indent to {isGstBill ? "GST" : "Non-GST"} Bill &
-                        Deduct Stock
-                      </Text>
+                      {submitting ? (
+                        <ActivityIndicator color="#FFFFFF" />
+                      ) : (
+                        <Text style={styles.primaryBtnText}>
+                          Convert Indent to {isGstBill ? "GST" : "Non-GST"} Bill
+                          &amp; Print Receipt
+                        </Text>
+                      )}
                     </TouchableOpacity>
                   </>
                 )}
               </>
             )}
 
-            {/* MODE C: STANDALONE KHATA DUE COLLECTION */}
+            {/* MODE C: RECENT INVOICES — EDIT INVOICE & THERMAL PRINT */}
+            {billMode === "INVOICES" && (
+              <>
+                {editingOrder ? (
+                  <>
+                    <View
+                      style={[
+                        styles.editBanner,
+                        {
+                          backgroundColor: isDark ? "#312E81" : "#EEF2FF",
+                          borderColor: isDark ? "#4F46E5" : "#C7D2FE",
+                        },
+                      ]}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: "800",
+                            color: isDark ? "#C7D2FE" : "#4338CA",
+                            textTransform: "uppercase",
+                          }}
+                        >
+                          Editing Invoice
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 14,
+                            fontWeight: "900",
+                            color: isDark ? "#FFFFFF" : "#1E1B4B",
+                            marginTop: 2,
+                          }}
+                        >
+                          {editingOrder.invoiceNumber} •{" "}
+                          {editingOrder.retailerShopName}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={resetBillingInputs}
+                        style={styles.cancelEditBtn}
+                      >
+                        <Text
+                          style={{
+                            color: "#FFFFFF",
+                            fontSize: 11.5,
+                            fontWeight: "800",
+                          }}
+                        >
+                          Cancel
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {products.map((p) => {
+                      const prevQtyOnBill = editingOldQtyMap[p.id] || 0;
+                      const maxAvailUnits =
+                        getAvailableVehicleUnits(p.id) + prevQtyOnBill;
+                      const enteredCrates =
+                        parseInt(cratesMap[p.id] || "0", 10) || 0;
+                      const enteredLoose =
+                        parseInt(looseMap[p.id] || "0", 10) || 0;
+                      const requestedUnits =
+                        enteredCrates * p.unitsPerCrate + enteredLoose;
+                      const exceedsStock = requestedUnits > maxAvailUnits;
+
+                      return (
+                        <View
+                          key={p.id}
+                          style={[
+                            styles.productRow,
+                            { borderBottomColor: borderCol },
+                          ]}
+                        >
+                          <View style={{ flex: 1, paddingRight: 8 }}>
+                            <Text
+                              style={[styles.prodName, { color: textPrimary }]}
+                            >
+                              {p.name}
+                            </Text>
+                            <Text
+                              style={{
+                                fontSize: 11.5,
+                                color: textSecondary,
+                                marginTop: 2,
+                              }}
+                            >
+                              ₹{p.retailerPrice.toFixed(2)}/{p.unitType} |{" "}
+                              {p.unitsPerCrate}/crate
+                              {prevQtyOnBill > 0
+                                ? ` • Was: ${prevQtyOnBill}`
+                                : ""}
+                            </Text>
+
+                            <View
+                              style={[
+                                styles.stockBadge,
+                                !exceedsStock
+                                  ? styles.stockBadgeOk
+                                  : styles.stockBadgeLow,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.stockBadgeText,
+                                  !exceedsStock
+                                    ? { color: "#047857" }
+                                    : { color: "#B91C1C" },
+                                ]}
+                              >
+                                Max Billable:{" "}
+                                {formatStockBadge(
+                                  maxAvailUnits,
+                                  p.unitsPerCrate,
+                                )}
+                                {requestedUnits > 0
+                                  ? ` • New: ${requestedUnits}`
+                                  : ""}
+                              </Text>
+                            </View>
+                          </View>
+
+                          <View style={styles.qtyInputsBox}>
+                            <TextInput
+                              value={cratesMap[p.id] || ""}
+                              onChangeText={(v) =>
+                                setCratesMap((prev) => ({
+                                  ...prev,
+                                  [p.id]: v.replace(/[^0-9]/g, ""),
+                                }))
+                              }
+                              keyboardType="number-pad"
+                              placeholder="Crates"
+                              placeholderTextColor="#94A3B8"
+                              style={[
+                                styles.qtyInput,
+                                {
+                                  backgroundColor: inputBg,
+                                  color: textPrimary,
+                                  borderColor: exceedsStock
+                                    ? "#EF4444"
+                                    : borderCol,
+                                },
+                              ]}
+                            />
+                            <TextInput
+                              value={looseMap[p.id] || ""}
+                              onChangeText={(v) =>
+                                setLooseMap((prev) => ({
+                                  ...prev,
+                                  [p.id]: v.replace(/[^0-9]/g, ""),
+                                }))
+                              }
+                              keyboardType="number-pad"
+                              placeholder="Loose"
+                              placeholderTextColor="#94A3B8"
+                              style={[
+                                styles.qtyInput,
+                                {
+                                  backgroundColor: inputBg,
+                                  color: textPrimary,
+                                  borderColor: exceedsStock
+                                    ? "#EF4444"
+                                    : borderCol,
+                                },
+                              ]}
+                            />
+                          </View>
+                        </View>
+                      );
+                    })}
+
+                    <View
+                      style={[
+                        styles.summaryBox,
+                        { backgroundColor: inputBg, borderColor: borderCol },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 12.5, color: textSecondary }}>
+                        Previous Due Snapshot: ₹
+                        {spotCalculation.prevDue.toFixed(2)}
+                      </Text>
+                      {isGstBill ? (
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            color: textSecondary,
+                            marginTop: 2,
+                          }}
+                        >
+                          Taxable: ₹{spotCalculation.taxableTotal.toFixed(2)} +
+                          GST: ₹{spotCalculation.gstTotal.toFixed(2)}
+                        </Text>
+                      ) : null}
+                      <Text
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: "700",
+                          color: textPrimary,
+                          marginTop: 2,
+                        }}
+                      >
+                        Updated Bill Total: ₹
+                        {spotCalculation.enteredTotal.toFixed(2)}
+                      </Text>
+                      <Text style={styles.closingDueHighlight}>
+                        Updated Closing Due: ₹
+                        {spotCalculation.closingDue.toFixed(2)}
+                      </Text>
+                    </View>
+
+                    <Text style={[styles.fieldLabel, { color: textPrimary }]}>
+                      Paid via UPI (₹)
+                    </Text>
+                    <TextInput
+                      value={paidUpi}
+                      onChangeText={setPaidUpi}
+                      keyboardType="decimal-pad"
+                      placeholder="0.00"
+                      placeholderTextColor="#94A3B8"
+                      style={[
+                        styles.fullInput,
+                        {
+                          backgroundColor: inputBg,
+                          color: textPrimary,
+                          borderColor: borderCol,
+                        },
+                      ]}
+                    />
+
+                    <Text style={[styles.fieldLabel, { color: textPrimary }]}>
+                      Paid via Cash (₹)
+                    </Text>
+                    <TextInput
+                      value={paidCash}
+                      onChangeText={setPaidCash}
+                      keyboardType="decimal-pad"
+                      placeholder="0.00"
+                      placeholderTextColor="#94A3B8"
+                      style={[
+                        styles.fullInput,
+                        {
+                          backgroundColor: inputBg,
+                          color: textPrimary,
+                          borderColor: borderCol,
+                        },
+                      ]}
+                    />
+
+                    <Text style={[styles.fieldLabel, { color: textPrimary }]}>
+                      Edit Reason / Notes (Optional)
+                    </Text>
+                    <TextInput
+                      value={billNotes}
+                      onChangeText={setBillNotes}
+                      placeholder="e.g. Corrected quantity or payment split"
+                      placeholderTextColor="#94A3B8"
+                      style={[
+                        styles.fullInput,
+                        {
+                          backgroundColor: inputBg,
+                          color: textPrimary,
+                          borderColor: borderCol,
+                        },
+                      ]}
+                    />
+
+                    <TouchableOpacity
+                      onPress={handleUpdateInvoiceSubmit}
+                      disabled={submitting}
+                      style={[
+                        styles.primaryBtn,
+                        { backgroundColor: "#4F46E5" },
+                        submitting && { opacity: 0.7 },
+                      ]}
+                    >
+                      {submitting ? (
+                        <ActivityIndicator color="#FFFFFF" />
+                      ) : (
+                        <Text style={styles.primaryBtnText}>
+                          Save Updated Invoice &amp; Reprint Thermal Bill
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  </>
+                ) : (
+                  <>
+                    <Text style={[styles.sectionLabel, { color: textPrimary }]}>
+                      Delivered Invoices — Edit or Thermal Print
+                    </Text>
+                    {deliveredInvoices.length === 0 ? (
+                      <Text
+                        style={{
+                          fontSize: 13,
+                          color: textSecondary,
+                          paddingVertical: 16,
+                        }}
+                      >
+                        No delivered invoices yet. Post a Spot Bill or settle an
+                        indent to see invoices here.
+                      </Text>
+                    ) : (
+                      deliveredInvoices.map((ord) => {
+                        const paidTotal = ord.paidUpi + ord.paidCash;
+                        const activeItemCount = ord.items.filter(
+                          (i) => i.deliveredQty > 0,
+                        ).length;
+
+                        return (
+                          <View
+                            key={ord.id}
+                            style={[
+                              styles.invoiceCard,
+                              {
+                                backgroundColor: inputBg,
+                                borderColor: borderCol,
+                              },
+                            ]}
+                          >
+                            <View style={styles.invoiceHeaderRow}>
+                              <View style={{ flex: 1 }}>
+                                <Text
+                                  style={{
+                                    fontSize: 13.5,
+                                    fontWeight: "900",
+                                    color: textPrimary,
+                                  }}
+                                >
+                                  {ord.retailerShopName}
+                                </Text>
+                                <Text
+                                  style={{
+                                    fontSize: 11.5,
+                                    fontWeight: "700",
+                                    color: textSecondary,
+                                    marginTop: 2,
+                                  }}
+                                >
+                                  {ord.invoiceNumber} • {ord.deliveryDate} •{" "}
+                                  {activeItemCount} item
+                                  {activeItemCount === 1 ? "" : "s"}
+                                </Text>
+                              </View>
+                              <View
+                                style={[
+                                  styles.typeTag,
+                                  {
+                                    backgroundColor: ord.isGstBill
+                                      ? "#EEF2FF"
+                                      : "#ECFDF5",
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 10,
+                                    fontWeight: "800",
+                                    color: ord.isGstBill
+                                      ? "#4338CA"
+                                      : "#047857",
+                                  }}
+                                >
+                                  {ord.isGstBill ? "GST" : "NON-GST"}
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View style={styles.invoiceMetricsRow}>
+                              <Text
+                                style={{
+                                  fontSize: 12,
+                                  color: textSecondary,
+                                  fontWeight: "700",
+                                }}
+                              >
+                                Bill: ₹{ord.subtotal.toFixed(2)}
+                              </Text>
+                              <Text
+                                style={{
+                                  fontSize: 12,
+                                  color: "#059669",
+                                  fontWeight: "700",
+                                }}
+                              >
+                                Paid: ₹{paidTotal.toFixed(2)}
+                              </Text>
+                              <Text
+                                style={{
+                                  fontSize: 12,
+                                  color: "#E11D48",
+                                  fontWeight: "800",
+                                }}
+                              >
+                                Due: ₹{ord.closingDue.toFixed(2)}
+                              </Text>
+                            </View>
+
+                            <View style={styles.invoiceActionsRow}>
+                              <TouchableOpacity
+                                onPress={() => startEditingInvoice(ord)}
+                                style={[
+                                  styles.invoiceActionBtn,
+                                  {
+                                    backgroundColor: cardBg,
+                                    borderColor: borderCol,
+                                    borderWidth: 1,
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 12,
+                                    fontWeight: "800",
+                                    color: textPrimary,
+                                  }}
+                                >
+                                  ✏️ Edit Invoice
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                onPress={() => setReceiptOrder(ord)}
+                                style={[
+                                  styles.invoiceActionBtn,
+                                  { backgroundColor: "#E11D48" },
+                                ]}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 12,
+                                    fontWeight: "800",
+                                    color: "#FFFFFF",
+                                  }}
+                                >
+                                  🖨️ Thermal Print
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+                          </View>
+                        );
+                      })
+                    )}
+                  </>
+                )}
+              </>
+            )}
+
+            {/* MODE D: STANDALONE KHATA DUE COLLECTION */}
             {billMode === "COLLECT_DUE" && (
               <>
                 <Text style={[styles.fieldLabel, { color: textPrimary }]}>
@@ -845,6 +1517,8 @@ export default function DseFeatureScreen() {
                   value={paidUpi}
                   onChangeText={setPaidUpi}
                   keyboardType="decimal-pad"
+                  placeholder="0.00"
+                  placeholderTextColor="#94A3B8"
                   style={[
                     styles.fullInput,
                     {
@@ -862,6 +1536,26 @@ export default function DseFeatureScreen() {
                   value={paidCash}
                   onChangeText={setPaidCash}
                   keyboardType="decimal-pad"
+                  placeholder="0.00"
+                  placeholderTextColor="#94A3B8"
+                  style={[
+                    styles.fullInput,
+                    {
+                      backgroundColor: inputBg,
+                      color: textPrimary,
+                      borderColor: borderCol,
+                    },
+                  ]}
+                />
+
+                <Text style={[styles.fieldLabel, { color: textPrimary }]}>
+                  Notes (Optional)
+                </Text>
+                <TextInput
+                  value={billNotes}
+                  onChangeText={setBillNotes}
+                  placeholder="Optional payment reference"
+                  placeholderTextColor="#94A3B8"
                   style={[
                     styles.fullInput,
                     {
@@ -873,20 +1567,21 @@ export default function DseFeatureScreen() {
                 />
 
                 <TouchableOpacity
-                  onPress={() =>
-                    activeRetailer &&
-                    submitCollectDue({
-                      retailerId: activeRetailer.id,
-                      paidUpi: parseFloat(paidUpi || "0") || 0,
-                      paidCash: parseFloat(paidCash || "0") || 0,
-                    })
-                  }
+                  onPress={handleCollectDueSubmit}
                   disabled={submitting}
-                  style={[styles.primaryBtn, { backgroundColor: "#059669" }]}
+                  style={[
+                    styles.primaryBtn,
+                    { backgroundColor: "#059669" },
+                    submitting && { opacity: 0.7 },
+                  ]}
                 >
-                  <Text style={styles.primaryBtnText}>
-                    Record Khata Due Collection
-                  </Text>
+                  {submitting ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.primaryBtnText}>
+                      Record Khata Due Collection
+                    </Text>
+                  )}
                 </TouchableOpacity>
               </>
             )}
@@ -1008,7 +1703,8 @@ export default function DseFeatureScreen() {
                               : { color: "#B91C1C" },
                           ]}
                         >
-                          🚚 Your Vehicle Stock: {formatStockBadge(prodId, upc)}
+                          🚚 Your Vehicle Stock:{" "}
+                          {formatStockBadge(availUnits, upc)}
                         </Text>
                       </View>
                     ) : null}
@@ -1152,9 +1848,14 @@ export default function DseFeatureScreen() {
               style={[
                 styles.primaryBtn,
                 { backgroundColor: "#4F46E5", marginTop: 14 },
+                submitting && { opacity: 0.7 },
               ]}
             >
-              <Text style={styles.primaryBtnText}>Save Next-Day Indent</Text>
+              {submitting ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.primaryBtnText}>Save Next-Day Indent</Text>
+              )}
             </TouchableOpacity>
           </View>
         )}
@@ -1204,7 +1905,7 @@ export default function DseFeatureScreen() {
                         avail > 0 ? { color: "#047857" } : { color: "#B91C1C" },
                       ]}
                     >
-                      {formatStockBadge(p.id, p.unitsPerCrate)}
+                      {formatStockBadge(avail, p.unitsPerCrate)}
                     </Text>
                   </View>
                 </View>
@@ -1228,7 +1929,7 @@ export default function DseFeatureScreen() {
               {(["RETAILER", "CUSTOMER"] as const).map((r) => (
                 <TouchableOpacity
                   key={r}
-                  onPress={() => setOnboardRole(r)}
+                  onPress={() => handleOnboardRoleChange(r)}
                   style={[
                     styles.subModeBtn,
                     onboardRole === r
@@ -1254,7 +1955,10 @@ export default function DseFeatureScreen() {
             </Text>
             <TextInput
               value={partyName}
-              onChangeText={setPartyName}
+              onChangeText={(v) => {
+                setOnboardError(null);
+                setPartyName(v);
+              }}
               placeholder="Owner or Customer Name"
               placeholderTextColor="#94A3B8"
               style={[
@@ -1274,7 +1978,10 @@ export default function DseFeatureScreen() {
                 </Text>
                 <TextInput
                   value={partyShop}
-                  onChangeText={setPartyShop}
+                  onChangeText={(v) => {
+                    setOnboardError(null);
+                    setPartyShop(v);
+                  }}
                   placeholder="Retailer Shop Name"
                   placeholderTextColor="#94A3B8"
                   style={[
@@ -1294,12 +2001,56 @@ export default function DseFeatureScreen() {
             </Text>
             <TextInput
               value={partyPhone}
-              onChangeText={(v) =>
-                setPartyPhone(v.replace(/[^0-9]/g, "").slice(0, 10))
-              }
+              onChangeText={(v) => {
+                setOnboardError(null);
+                setPartyPhone(v.replace(/[^0-9]/g, "").slice(0, 10));
+              }}
               keyboardType="phone-pad"
               maxLength={10}
               placeholder="9830011223"
+              placeholderTextColor="#94A3B8"
+              style={[
+                styles.fullInput,
+                {
+                  backgroundColor: inputBg,
+                  color: textPrimary,
+                  borderColor: borderCol,
+                },
+              ]}
+            />
+
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginTop: 10,
+                marginBottom: 6,
+              }}
+            >
+              <Text
+                style={{ fontSize: 12.5, fontWeight: "800", color: textPrimary }}
+              >
+                Account Password (min 6 chars)
+              </Text>
+              <TouchableOpacity
+                onPress={() => setShowPartyPassword((v) => !v)}
+              >
+                <Text
+                  style={{ fontSize: 12, fontWeight: "800", color: "#E11D48" }}
+                >
+                  {showPartyPassword ? "Hide" : "Show"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              value={partyPassword}
+              onChangeText={(v) => {
+                setOnboardError(null);
+                setPartyPassword(v);
+              }}
+              secureTextEntry={!showPartyPassword}
+              placeholder="Set login password"
               placeholderTextColor="#94A3B8"
               style={[
                 styles.fullInput,
@@ -1329,36 +2080,145 @@ export default function DseFeatureScreen() {
               ]}
             />
 
+            {onboardRole === "CUSTOMER" && products.length > 0 && (
+              <>
+                <Text style={[styles.fieldLabel, { color: textPrimary }]}>
+                  Initial Daily Subscription Product
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={{ marginBottom: 8 }}
+                >
+                  {products.map((p) => {
+                    const selected = (subProductId || products[0]?.id) === p.id;
+                    return (
+                      <TouchableOpacity
+                        key={p.id}
+                        onPress={() => setSubProductId(p.id)}
+                        style={[
+                          styles.shopChip,
+                          selected
+                            ? {
+                                backgroundColor: "#E11D48",
+                                borderColor: "#E11D48",
+                              }
+                            : {
+                                backgroundColor: inputBg,
+                                borderColor: borderCol,
+                              },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: "800",
+                            color: selected ? "#FFFFFF" : textPrimary,
+                          }}
+                        >
+                          {p.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+
+                <Text style={[styles.fieldLabel, { color: textPrimary }]}>
+                  Daily Quantity (Units/Day)
+                </Text>
+                <TextInput
+                  value={subDailyQty}
+                  onChangeText={(v) =>
+                    setSubDailyQty(v.replace(/[^0-9]/g, ""))
+                  }
+                  keyboardType="number-pad"
+                  placeholder="2"
+                  placeholderTextColor="#94A3B8"
+                  style={[
+                    styles.fullInput,
+                    {
+                      backgroundColor: inputBg,
+                      color: textPrimary,
+                      borderColor: borderCol,
+                    },
+                  ]}
+                />
+              </>
+            )}
+
+            {onboardError ? (
+              <View style={[styles.errorBanner, { marginTop: 12 }]}>
+                <Text style={styles.errorText}>{onboardError}</Text>
+              </View>
+            ) : null}
+
             <TouchableOpacity
               onPress={async () => {
+                setOnboardError(null);
+                if (partyName.trim().length < 2) {
+                  setOnboardError("Full name must be at least 2 characters.");
+                  return;
+                }
+                if (onboardRole === "RETAILER" && !partyShop.trim()) {
+                  setOnboardError("Shop name is required for retailers.");
+                  return;
+                }
+                if (partyPhone.replace(/[^0-9]/g, "").length !== 10) {
+                  setOnboardError(
+                    "Please enter a valid 10-digit mobile number.",
+                  );
+                  return;
+                }
+                if (!partyPassword || partyPassword.length < 6) {
+                  setOnboardError("Password must be at least 6 characters.");
+                  return;
+                }
+                Keyboard.dismiss();
                 const ok = await submitOnboardParty({
                   role: onboardRole,
-                  name: partyName,
-                  shopName: partyShop,
-                  phone: partyPhone,
-                  address: partyAddress,
+                  name: partyName.trim(),
+                  shopName: partyShop.trim(),
+                  phone: partyPhone.replace(/[^0-9]/g, "").slice(0, 10),
+                  password: partyPassword,
+                  address: partyAddress.trim(),
                   subscribedProductId: subProductId || products[0]?.id,
-                  dailySubscriptionQty: parseInt(subDailyQty || "2", 10) || 2,
+                  dailySubscriptionQty: Math.max(
+                    1,
+                    parseInt(subDailyQty || "1", 10) || 1,
+                  ),
                 });
                 if (ok) {
-                  setPartyName("");
-                  setPartyShop("");
-                  setPartyPhone("");
-                  setPartyAddress("");
+                  resetOnboardInputs();
                 }
               }}
               disabled={submitting}
-              style={[styles.primaryBtn, { marginTop: 14 }]}
+              style={[
+                styles.primaryBtn,
+                { marginTop: 14 },
+                submitting && { opacity: 0.7 },
+              ]}
             >
-              <Text style={styles.primaryBtnText}>
-                Create {onboardRole} Account
-              </Text>
+              {submitting ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.primaryBtnText}>
+                  Create {onboardRole} Account
+                </Text>
+              )}
             </TouchableOpacity>
           </View>
         )}
         {/* Extra buffer so user can scroll far above the keyboard */}
         <View style={styles.bottomSpacer} />
       </KeyboardAwareScrollView>
+
+      {/* Post-Invoice & On-Demand Thermal Billing Print Modal */}
+      <ThermalReceiptModal
+        order={receiptOrder}
+        isDark={isDark}
+        onClose={() => setReceiptOrder(null)}
+        onEditInvoice={startEditingInvoice}
+      />
     </SafeAreaView>
   );
 }
@@ -1399,10 +2259,14 @@ const styles = StyleSheet.create({
     padding: 16,
     borderWidth: 1,
   },
-  subModeRow: {
-    flexDirection: "row",
+  subModeScroll: {
     gap: 6,
-    marginBottom: 14,
+  },
+  subModeChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    alignItems: "center",
   },
   subModeBtn: {
     flex: 1,
@@ -1520,6 +2384,58 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: "800",
   },
+  editBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 12,
+    gap: 10,
+  },
+  cancelEditBtn: {
+    backgroundColor: "#64748B",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  invoiceCard: {
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 10,
+  },
+  invoiceHeaderRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  typeTag: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  invoiceMetricsRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(148, 163, 184, 0.25)",
+  },
+  invoiceActionsRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 10,
+  },
+  invoiceActionBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: "center",
+  },
   customerDropCard: {
     flexDirection: "row",
     alignItems: "center",
@@ -1555,10 +2471,24 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 12,
     marginBottom: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
   },
   feedbackText: {
     color: "#047857",
     fontSize: 12,
+    fontWeight: "800",
+  },
+  quickPrintPill: {
+    backgroundColor: "#047857",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  quickPrintPillText: {
+    color: "#FFFFFF",
+    fontSize: 11,
     fontWeight: "800",
   },
 });

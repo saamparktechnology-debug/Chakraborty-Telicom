@@ -70,7 +70,10 @@ export interface RetailerOrder {
   invoiceNumber: string;
   retailerId: string;
   retailerShopName: string;
+  retailerPhone?: string;
+  dseName?: string | null;
   deliveryDate: string;
+  billedAt?: string | null;
   status: "INDENTED" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";
   isGstBill?: boolean;
   previousDueSnapshot: number;
@@ -96,6 +99,21 @@ export interface CreateIndentInput {
 }
 
 export interface InstantBillInput {
+  orderId: string;
+  isGstBill?: boolean;
+  deliveredItems: Array<{
+    productId: string;
+    cratesQty: number;
+    looseUnitsQty: number;
+    unitsPerCrate?: number;
+    totalUnits?: number;
+  }>;
+  paidUpi: number;
+  paidCash: number;
+  notes?: string;
+}
+
+export interface UpdateInvoiceInput {
   orderId: string;
   isGstBill?: boolean;
   deliveredItems: Array<{

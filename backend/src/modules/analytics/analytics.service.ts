@@ -419,6 +419,342 @@ export class AnalyticsService {
       })),
     };
   }
+  async getTaxReport(filters: {
+    from?: string;
+    to?: string;
+    billType?: "ALL" | "GST" | "NON_GST";
+    channel?: "ALL" | "B2B" | "B2C";
+  }) {
+    const billType = filters.billType || "ALL";
+    const channel = filters.channel || "ALL";
+
+    const dateFilter: { gte?: Date; lte?: Date } = {};
+    if (filters.from) {
+      dateFilter.gte = new Date(`${filters.from}T00:00:00.000Z`);
+    }
+    if (filters.to) {
+      dateFilter.lte = new Date(`${filters.to}T23:59:59.999Z`);
+    }
+
+    const hasDateFilter = Boolean(dateFilter.gte || dateFilter.lte);
+
+    const splitGst = (gstStr: string, isGst: boolean) => {
+      if (!isGst) {
+        return { cgst: "0.00", sgst: "0.00", totalGst: "0.00" };
+      }
+      const totalPaise = Money.toPaise(gstStr || "0.00");
+      const cgstPaise = totalPaise / 2n;
+      const sgstPaise = totalPaise - cgstPaise;
+      return {
+        cgst: Money.toDecimalString(cgstPaise),
+        sgst: Money.toDecimalString(sgstPaise),
+        totalGst: Money.toDecimalString(totalPaise),
+      };
+    };
+
+    interface TaxRow {
+      invoiceNumber: string;
+      invoiceDate: string;
+      channel: "B2B" | "B2C";
+      billType: "GST" | "NON_GST";
+      partyName: string;
+      shopName: string;
+      phone: string;
+      address: string;
+      handledBy: string;
+      status: string;
+      skuSummary: string;
+      totalQty: number;
+      taxableValue: string;
+      gstRatePercent: string;
+      cgstRatePercent: string;
+      cgstAmount: string;
+      sgstRatePercent: string;
+      sgstAmount: string;
+      totalGstAmount: string;
+      invoiceTotal: string;
+      paidUpi: string;
+      paidCash: string;
+      closingDue: string;
+    }
+
+    const rows: TaxRow[] = [];
+
+    if (channel === "ALL" || channel === "B2B") {
+      const orderWhere: Record<string, unknown> = {
+        status: OrderStatus.DELIVERED,
+      };
+      if (hasDateFilter) {
+        orderWhere.deliveryDate = dateFilter;
+      }
+      if (billType === "GST") {
+        orderWhere.isGstBill = true;
+      } else if (billType === "NON_GST") {
+        orderWhere.isGstBill = false;
+      }
+
+      const orders = await prisma.retailerOrder.findMany({
+        where: orderWhere,
+        include: {
+          retailer: {
+            select: { name: true, shopName: true, phone: true, address: true },
+          },
+          dse: { select: { name: true } },
+          items: { include: { product: { select: { skuCode: true, name: true } } } },
+        },
+        orderBy: { deliveryDate: "asc" },
+      });
+
+      for (const ord of orders) {
+        let totalQty = 0;
+        const rateSet = new Set<string>();
+        const skuParts: string[] = [];
+
+        for (const item of ord.items) {
+          const qty = item.deliveredQty > 0 ? item.deliveredQty : item.indentedQty;
+          if (qty <= 0) continue;
+          totalQty += qty;
+          const rateNum = Number(item.gstPercentage?.toString() || "0");
+          if (ord.isGstBill && rateNum > 0) {
+            rateSet.add(rateNum.toFixed(2));
+          }
+          skuParts.push(`${item.product.skuCode} (${qty})`);
+        }
+
+        const gstSplit = splitGst(ord.gstAmount.toString(), ord.isGstBill);
+        const taxableVal = ord.isGstBill
+          ? ord.taxableSubtotal.toString()
+          : ord.subtotal.toString();
+
+        const gstRateDisplay = ord.isGstBill
+          ? rateSet.size === 1
+            ? Array.from(rateSet)[0]
+            : rateSet.size > 1
+              ? "MIXED"
+              : "0.00"
+          : "0.00";
+        const halfRateDisplay =
+          gstRateDisplay === "MIXED"
+            ? "MIXED"
+            : (parseFloat(gstRateDisplay) / 2).toFixed(2);
+
+        rows.push({
+          invoiceNumber: ord.invoiceNumber,
+          invoiceDate: (ord.billedAt || ord.deliveryDate).toISOString().slice(0, 10),
+          channel: "B2B",
+          billType: ord.isGstBill ? "GST" : "NON_GST",
+          partyName: ord.retailer.name,
+          shopName: ord.retailer.shopName || ord.retailer.name,
+          phone: ord.retailer.phone,
+          address: ord.retailer.address || "",
+          handledBy: ord.dse?.name || "Direct Admin",
+          status: ord.status,
+          skuSummary: skuParts.join("; "),
+          totalQty,
+          taxableValue: Money.toDecimalString(Money.toPaise(taxableVal)),
+          gstRatePercent: gstRateDisplay,
+          cgstRatePercent: halfRateDisplay,
+          cgstAmount: gstSplit.cgst,
+          sgstRatePercent: halfRateDisplay,
+          sgstAmount: gstSplit.sgst,
+          totalGstAmount: gstSplit.totalGst,
+          invoiceTotal: Money.toDecimalString(Money.toPaise(ord.subtotal.toString())),
+          paidUpi: Money.toDecimalString(Money.toPaise(ord.paidUpi.toString())),
+          paidCash: Money.toDecimalString(Money.toPaise(ord.paidCash.toString())),
+          closingDue: Money.toDecimalString(Money.toPaise(ord.closingDue.toString())),
+        });
+      }
+    }
+
+    if (channel === "ALL" || channel === "B2C") {
+      const dropWhere: Record<string, unknown> = {};
+      if (hasDateFilter) {
+        dropWhere.deliveryDate = dateFilter;
+      }
+      if (billType === "GST") {
+        dropWhere.isGstBill = true;
+      } else if (billType === "NON_GST") {
+        dropWhere.isGstBill = false;
+      }
+
+      const drops = await prisma.customerDailyDelivery.findMany({
+        where: dropWhere,
+        include: {
+          customer: {
+            select: { name: true, phone: true, address: true },
+          },
+          dse: { select: { name: true } },
+          product: { select: { skuCode: true, name: true } },
+        },
+        orderBy: { deliveryDate: "asc" },
+      });
+
+      for (const drop of drops) {
+        const rateNum = drop.isGstBill
+          ? Number(drop.gstPercentage?.toString() || "0")
+          : 0;
+        const gstSplit = splitGst(drop.gstAmount.toString(), drop.isGstBill);
+        const taxableVal = drop.isGstBill
+          ? drop.taxableAmount.toString()
+          : drop.deductedAmount.toString();
+
+        rows.push({
+          invoiceNumber: `DROP-${drop.id.slice(0, 8).toUpperCase()}`,
+          invoiceDate: drop.deliveryDate.toISOString().slice(0, 10),
+          channel: "B2C",
+          billType: drop.isGstBill ? "GST" : "NON_GST",
+          partyName: drop.customer.name,
+          shopName: "Household Customer",
+          phone: drop.customer.phone,
+          address: drop.customer.address || "",
+          handledBy: drop.dse?.name || "Direct Admin",
+          status: "DELIVERED",
+          skuSummary: `${drop.product.skuCode} (${drop.deliveredQty})`,
+          totalQty: drop.deliveredQty,
+          taxableValue: Money.toDecimalString(Money.toPaise(taxableVal)),
+          gstRatePercent: rateNum.toFixed(2),
+          cgstRatePercent: (rateNum / 2).toFixed(2),
+          cgstAmount: gstSplit.cgst,
+          sgstRatePercent: (rateNum / 2).toFixed(2),
+          sgstAmount: gstSplit.sgst,
+          totalGstAmount: gstSplit.totalGst,
+          invoiceTotal: Money.toDecimalString(
+            Money.toPaise(drop.deductedAmount.toString()),
+          ),
+          paidUpi: "0.00",
+          paidCash: "0.00",
+          closingDue: "0.00",
+        });
+      }
+    }
+
+    rows.sort((a, b) => a.invoiceDate.localeCompare(b.invoiceDate));
+
+    let totalTaxablePaise = 0n;
+    let totalCgstPaise = 0n;
+    let totalSgstPaise = 0n;
+    let totalGstPaise = 0n;
+    let totalInvoicePaise = 0n;
+
+    for (const r of rows) {
+      totalTaxablePaise += Money.toPaise(r.taxableValue);
+      totalCgstPaise += Money.toPaise(r.cgstAmount);
+      totalSgstPaise += Money.toPaise(r.sgstAmount);
+      totalGstPaise += Money.toPaise(r.totalGstAmount);
+      totalInvoicePaise += Money.toPaise(r.invoiceTotal);
+    }
+
+    return {
+      filters: {
+        from: filters.from || null,
+        to: filters.to || null,
+        billType,
+        channel,
+      },
+      summary: {
+        recordCount: rows.length,
+        totalTaxableValue: Money.toDecimalString(totalTaxablePaise),
+        totalCgst: Money.toDecimalString(totalCgstPaise),
+        totalSgst: Money.toDecimalString(totalSgstPaise),
+        totalGst: Money.toDecimalString(totalGstPaise),
+        totalInvoiceValue: Money.toDecimalString(totalInvoicePaise),
+      },
+      rows,
+    };
+  }
+
+  formatTaxReportCsv(
+    rows: Array<{
+      invoiceNumber: string;
+      invoiceDate: string;
+      channel: string;
+      billType: string;
+      partyName: string;
+      shopName: string;
+      phone: string;
+      address: string;
+      handledBy: string;
+      status: string;
+      skuSummary: string;
+      totalQty: number;
+      taxableValue: string;
+      gstRatePercent: string;
+      cgstRatePercent: string;
+      cgstAmount: string;
+      sgstRatePercent: string;
+      sgstAmount: string;
+      totalGstAmount: string;
+      invoiceTotal: string;
+      paidUpi: string;
+      paidCash: string;
+      closingDue: string;
+    }>,
+  ): string {
+    const headers = [
+      "Invoice Number",
+      "Invoice Date",
+      "Channel",
+      "Bill Type",
+      "Party Name",
+      "Shop Name",
+      "Phone",
+      "Address",
+      "Handled By",
+      "Status",
+      "SKU Summary (Qty)",
+      "Total Qty",
+      "Taxable Value (INR)",
+      "GST Rate (%)",
+      "CGST Rate (%)",
+      "CGST Amount (INR)",
+      "SGST Rate (%)",
+      "SGST Amount (INR)",
+      "Total GST (INR)",
+      "Invoice Total (INR)",
+      "Paid UPI (INR)",
+      "Paid Cash (INR)",
+      "Closing Due (INR)",
+    ];
+
+    const escapeCell = (val: string | number | null | undefined) =>
+      `"${String(val ?? "").replace(/"/g, """")}"`;
+
+    const lines = [headers.map(escapeCell).join(",")];
+
+    for (const r of rows) {
+      lines.push(
+        [
+          r.invoiceNumber,
+          r.invoiceDate,
+          r.channel,
+          r.billType,
+          r.partyName,
+          r.shopName,
+          r.phone,
+          r.address,
+          r.handledBy,
+          r.status,
+          r.skuSummary,
+          r.totalQty,
+          r.taxableValue,
+          r.gstRatePercent,
+          r.cgstRatePercent,
+          r.cgstAmount,
+          r.sgstRatePercent,
+          r.sgstAmount,
+          r.totalGstAmount,
+          r.invoiceTotal,
+          r.paidUpi,
+          r.paidCash,
+          r.closingDue,
+        ]
+          .map(escapeCell)
+          .join(","),
+      );
+    }
+
+    return "\uFEFF" + lines.join("\r\n");
+  }
 }
 
 export const analyticsService = new AnalyticsService();

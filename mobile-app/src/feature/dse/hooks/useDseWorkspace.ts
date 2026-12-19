@@ -10,6 +10,7 @@ import {
   CreateIndentInput,
   InstantBillInput,
   SpotBillInput,
+  UpdateInvoiceInput,
   CollectDueInput,
   OnboardPartyInput,
 } from "../types/dse.types";
@@ -58,7 +59,7 @@ export function useDseWorkspace() {
     loadWorkspace();
   }, [loadWorkspace]);
 
-  const submitIndent = async (input: CreateIndentInput) => {
+  const submitIndent = async (input: CreateIndentInput): Promise<boolean> => {
     setSubmitting(true);
     setError(null);
     setFeedback(null);
@@ -75,45 +76,70 @@ export function useDseWorkspace() {
     }
   };
 
-  const submitInstantBill = async (input: InstantBillInput) => {
+  const submitInstantBill = async (
+    input: InstantBillInput,
+  ): Promise<RetailerOrder | null> => {
     setSubmitting(true);
     setError(null);
     setFeedback(null);
     try {
-      await dseService.convertIndentToInstantBill(input);
+      const order = await dseService.convertIndentToInstantBill(input);
       setFeedback(
-        `Instant ${input.isGstBill ? "GST" : "Non-GST"} Bill posted & DSE Vehicle Stock deducted!`,
+        `Instant ${input.isGstBill ? "GST" : "Non-GST"} Bill (${order.invoiceNumber}) posted & DSE Vehicle Stock deducted!`,
       );
       await loadWorkspace();
-      return true;
+      return order;
     } catch (err) {
       setError(getErrorMessage(err));
-      return false;
+      return null;
     } finally {
       setSubmitting(false);
     }
   };
 
-  const submitSpotBill = async (input: SpotBillInput) => {
+  const submitSpotBill = async (
+    input: SpotBillInput,
+  ): Promise<RetailerOrder | null> => {
     setSubmitting(true);
     setError(null);
     setFeedback(null);
     try {
-      await dseService.createSpotBill(input);
+      const order = await dseService.createSpotBill(input);
       setFeedback(
-        `Spot ${input.isGstBill ? "GST" : "Non-GST"} Bill posted & DSE Vehicle Stock deducted!`,
+        `Spot ${input.isGstBill ? "GST" : "Non-GST"} Bill (${order.invoiceNumber}) posted & DSE Vehicle Stock deducted!`,
       );
       await loadWorkspace();
-      return true;
+      return order;
     } catch (err) {
       setError(getErrorMessage(err));
-      return false;
+      return null;
     } finally {
       setSubmitting(false);
     }
   };
 
-  const submitCollectDue = async (input: CollectDueInput) => {
+  const submitUpdateInvoice = async (
+    input: UpdateInvoiceInput,
+  ): Promise<RetailerOrder | null> => {
+    setSubmitting(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const order = await dseService.updateInvoice(input);
+      setFeedback(
+        `Invoice ${order.invoiceNumber} updated! Stock & Khata balance adjusted automatically.`,
+      );
+      await loadWorkspace();
+      return order;
+    } catch (err) {
+      setError(getErrorMessage(err));
+      return null;
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const submitCollectDue = async (input: CollectDueInput): Promise<boolean> => {
     setSubmitting(true);
     setError(null);
     setFeedback(null);
@@ -135,7 +161,7 @@ export function useDseWorkspace() {
     deliveryDate?: string;
     deliveredQty?: number;
     isGstBill?: boolean;
-  }) => {
+  }): Promise<boolean> => {
     setSubmitting(true);
     setError(null);
     setFeedback(null);
@@ -154,13 +180,17 @@ export function useDseWorkspace() {
     }
   };
 
-  const submitOnboardParty = async (input: OnboardPartyInput) => {
+  const submitOnboardParty = async (
+    input: OnboardPartyInput,
+  ): Promise<boolean> => {
     setSubmitting(true);
     setError(null);
     setFeedback(null);
     try {
       await dseService.onboardParty(input);
-      setFeedback(`${input.role} onboarded! Default password: Amul@2026!`);
+      setFeedback(
+        `${input.role} onboarded successfully with the password you set!`,
+      );
       await loadWorkspace();
       return true;
     } catch (err) {
@@ -189,6 +219,7 @@ export function useDseWorkspace() {
     submitIndent,
     submitInstantBill,
     submitSpotBill,
+    submitUpdateInvoice,
     submitCollectDue,
     submitCustomerDrop,
     submitOnboardParty,

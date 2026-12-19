@@ -15,6 +15,13 @@ import {
 
 const OTP_VALIDITY_MS = 10 * 60 * 1000; // 10 minutes
 
+export function toE164India(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length === 10) return `+91${digits}`;
+  if (digits.startsWith("91") && digits.length === 12) return `+${digits}`;
+  return `+${digits}`;
+}
+
 export class AuthService {
   static hashPassword(plain: string): string {
     const salt = bcrypt.genSaltSync(10);
@@ -35,6 +42,55 @@ export class AuthService {
 
   private static hashToken(raw: string): string {
     return crypto.createHash("sha256").update(raw).digest("hex");
+  }
+
+  private static isStartMessagingConfigured(): boolean {
+    const key = (env.STARTMESSAGING_API_KEY || "").trim();
+    return Boolean(key && key !== "sm_live_..." && key !== "YOUR_API_KEY");
+  }
+
+  private static async sendOtpViaStartMessaging(
+    phone: string,
+    otp: string,
+  ): Promise<{ sent: boolean; messageId?: string; otpRequestId?: string }> {
+    const apiKey = (env.STARTMESSAGING_API_KEY || "").trim();
+    const apiUrl = (
+      env.STARTMESSAGING_API_URL || "https://api.startmessaging.com"
+    )
+      .trim()
+      .replace(/\/+$/, "");
+    const templateId = (env.STARTMESSAGING_TEMPLATE_ID || "").trim();
+    const appName = (
+      env.STARTMESSAGING_APP_NAME || "Amul Party Distribution"
+    ).trim();
+
+    const payload: Record<string, unknown> = {
+      phoneNumber: toE164India(phone),
+      variables: {
+        otp,
+        appName,
+      },
+    };
+
+    // Leave templateId out of the request when not set
+    if (templateId) {
+      payload.templateId = templateId;
+    }
+
+    const response = await axios.post(`${apiUrl}/otp/send`, payload, {
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-Key": apiKey,
+      },
+      timeout: 10000,
+    });
+
+    const data = response.data?.data ?? response.data;
+    return {
+      sent: true,
+      messageId: data?.messageId,
+      otpRequestId: data?.otpRequestId,
+    };
   }
 
   async login(
@@ -154,42 +210,49 @@ export class AuthService {
       },
     });
 
-    try {
-      const apiKey = env.SMS_API_KEY;
-      if (apiKey && apiKey !== "YOUR_FAST2SMS_API_KEY") {
-        await axios.post(
-          "https://www.fast2sms.com/dev/bulkV2",
-          {
-            route: "otp",
-            variables_values: otp,
-            numbers: user.phone,
-          },
-          {
-            headers: {
-              authorization: apiKey,
-              "Content-Type": "application/json",
-            },
-          },
+    let smsDispatched = false;
+    let messageId: string | undefined;
+
+    if (AuthService.isStartMessagingConfigured()) {
+      try {
+        const result = await AuthService.sendOtpViaStartMessaging(
+          user.phone,
+          otp,
         );
-        logger.info(`SMS OTP successfully dispatched to ${user.phone}`);
-      } else {
+        smsDispatched = result.sent;
+        messageId = result.messageId;
         logger.info(
-          `[Sandbox OTP] Code for ${user.phone} (${user.name}): ${otp}`,
+          `StartMessaging OTP dispatched to ${toE164India(user.phone)} (${user.role})`,
         );
+      } catch (smsError) {
+        logger.error("Failed to dispatch OTP via StartMessaging API", {
+          phone: user.phone,
+          error:
+            smsError instanceof Error ? smsError.message : String(smsError),
+        });
+        if (env.NODE_ENV === "production") {
+          throw new AppError(
+            502,
+            "SMS_DISPATCH_FAILED",
+            "Could not send OTP SMS right now. Please try again in a moment.",
+          );
+        }
       }
-    } catch (smsError) {
-      logger.error(
-        "Failed to dispatch SMS gateway OTP, falling back to sandbox log",
-        smsError as Record<string, unknown>,
+    } else {
+      logger.info(
+        `[Sandbox OTP - StartMessaging not configured] Code for ${user.phone} (${user.role} - ${user.name}): ${otp}`,
       );
     }
 
     return {
       phone: user.phone,
       expiresInSeconds: 600,
-      message:
-        "A 6-digit verification OTP has been generated for your mobile number.",
-      devOtp: env.NODE_ENV !== "production" ? otp : undefined,
+      smsDispatched,
+      messageId,
+      message: smsDispatched
+        ? "A 6-digit verification OTP has been sent to your registered mobile number via SMS."
+        : "A 6-digit verification OTP has been generated for your mobile number.",
+      devOtp: env.NODE_ENV !== "production" && !smsDispatched ? otp : undefined,
     };
   }
 

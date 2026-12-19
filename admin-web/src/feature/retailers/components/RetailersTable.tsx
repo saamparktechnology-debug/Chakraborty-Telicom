@@ -8,9 +8,15 @@ interface Props {
   retailers: RetailerShop[];
   onCollectDue: (retailer: RetailerShop) => void;
   onViewPassbook: (retailer: RetailerShop) => void;
+  onResetPassword?: (retailer: RetailerShop) => void;
 }
 
-export function RetailersTable({ retailers, onCollectDue, onViewPassbook }: Props) {
+export function RetailersTable({
+  retailers,
+  onCollectDue,
+  onViewPassbook,
+  onResetPassword,
+}: Props) {
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
       <div className="overflow-x-auto">
@@ -63,6 +69,15 @@ export function RetailersTable({ retailers, onCollectDue, onViewPassbook }: Prop
                   >
                     View Khata Passbook
                   </button>
+                  {onResetPassword && (
+                    <button
+                      type="button"
+                      onClick={() => onResetPassword(r)}
+                      className="px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold"
+                    >
+                      Reset Password
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

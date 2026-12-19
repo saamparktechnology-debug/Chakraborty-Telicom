@@ -4,7 +4,13 @@ import React from 'react';
 import { DseExecutive } from '../types/types';
 import { formatInr } from '@/lib/export-utils';
 
-export function DseScorecardGrid({ dses }: { dses: DseExecutive[] }) {
+export function DseScorecardGrid({
+  dses,
+  onResetPassword,
+}: {
+  dses: DseExecutive[];
+  onResetPassword?: (dse: DseExecutive) => void;
+}) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
       {dses.map((dse) => {
@@ -60,13 +66,24 @@ export function DseScorecardGrid({ dses }: { dses: DseExecutive[] }) {
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs gap-2 flex-wrap">
               <span className="text-slate-500">
                 Pending Next-Day Indents: <strong className="text-slate-900">{dse.pendingDeliveries}</strong>
               </span>
-              <span className="font-mono font-semibold text-slate-700">
-                Total Collected Today: {formatInr(totalCollected)}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono font-semibold text-slate-700">
+                  Total Collected Today: {formatInr(totalCollected)}
+                </span>
+                {onResetPassword && (
+                  <button
+                    type="button"
+                    onClick={() => onResetPassword(dse)}
+                    className="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-[11px]"
+                  >
+                    Reset Password
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         );

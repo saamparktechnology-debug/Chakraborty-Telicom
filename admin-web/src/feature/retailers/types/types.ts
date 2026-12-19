@@ -9,6 +9,13 @@ export interface RetailerShop {
   currentDue: string;
 }
 
+export interface DseOption {
+  id: string;
+  name: string;
+  phone: string;
+  address?: string | null;
+}
+
 export interface LedgerPassbookEntry {
   id: string;
   entryType:
@@ -26,6 +33,7 @@ export interface OnboardRetailerPayload {
   name: string;
   shopName: string;
   phone: string;
+  password: string;
   address: string;
   assignedDseId: string | null;
 }

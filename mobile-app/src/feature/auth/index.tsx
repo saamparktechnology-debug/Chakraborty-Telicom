@@ -45,6 +45,25 @@ export default function LoginFeatureScreen() {
 
   const [serverModalOpen, setServerModalOpen] = useState(false);
 
+  const handleModeChange = (
+    nextMode: "LOGIN" | "FORGOT_REQUEST" | "RESET_CONFIRM",
+  ) => {
+    setOtp("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setShowPassword(false);
+    if (nextMode === "FORGOT_REQUEST") {
+      setPassword("");
+    }
+    switchMode(nextMode);
+  };
+
+  const onLoginSubmit = async () => {
+    await handleLogin(phone, password);
+    setPassword("");
+    setShowPassword(false);
+  };
+
   const onResetSubmit = async () => {
     const ok = await handleConfirmResetPassword(
       phone,
@@ -53,10 +72,11 @@ export default function LoginFeatureScreen() {
       confirmPassword,
     );
     if (ok) {
-      setPassword(newPassword);
+      setPassword("");
       setOtp("");
       setNewPassword("");
       setConfirmPassword("");
+      setShowPassword(false);
     }
   };
 
@@ -82,60 +102,6 @@ export default function LoginFeatureScreen() {
           automaticallyAdjustKeyboardInsets={true}
           showsVerticalScrollIndicator={false}
         >
-          {/* Top Bar */}
-          {/* <View style={styles.topRow}>
-            <TouchableOpacity
-              onPress={() => setServerModalOpen(true)}
-              style={[
-                styles.serverPill,
-                {
-                  backgroundColor: isDark ? "#1E293B" : "#FFFFFF",
-                  borderColor: isDark ? "#334155" : "#E2E8F0",
-                },
-              ]}
-            >
-              <View style={styles.dot} />
-              <Text
-                numberOfLines={1}
-                style={{
-                  fontSize: 11,
-                  fontWeight: "700",
-                  color: isDark ? "#CBD5E1" : "#475569",
-                  maxWidth: 210,
-                }}
-              >
-                API: {apiBaseUrl}
-              </Text>
-              <Text
-                style={{
-                  fontSize: 11,
-                  fontWeight: "800",
-                  color: "#E11D48",
-                  marginLeft: 4,
-                }}
-              >
-                Edit
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={toggleTheme}
-              style={[
-                styles.themeBtn,
-                {
-                  backgroundColor: isDark ? "#1E293B" : "#FFFFFF",
-                  borderColor: isDark ? "#334155" : "#E2E8F0",
-                },
-              ]}
-            >
-              <Text
-                style={{ fontSize: 12, fontWeight: "700", color: textPrimary }}
-              >
-                {isDark ? "☀️ Light" : "🌙 Dark"}
-              </Text>
-            </TouchableOpacity>
-          </View> */}
-
           {/* Brand Header */}
           <View style={styles.brandBox}>
             <View style={styles.logoBadge}>
@@ -257,7 +223,7 @@ export default function LoginFeatureScreen() {
 
                 <View style={styles.forgotRow}>
                   <TouchableOpacity
-                    onPress={() => switchMode("FORGOT_REQUEST")}
+                    onPress={() => handleModeChange("FORGOT_REQUEST")}
                   >
                     <Text style={styles.forgotLinkText}>
                       Forgot Password? Reset via OTP
@@ -266,7 +232,7 @@ export default function LoginFeatureScreen() {
                 </View>
 
                 <TouchableOpacity
-                  onPress={() => handleLogin(phone, password)}
+                  onPress={onLoginSubmit}
                   disabled={loading}
                   style={[styles.submitBtn, loading && { opacity: 0.7 }]}
                 >
@@ -349,7 +315,7 @@ export default function LoginFeatureScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  onPress={() => switchMode("LOGIN")}
+                  onPress={() => handleModeChange("LOGIN")}
                   style={styles.secondaryBtn}
                 >
                   <Text
@@ -437,14 +403,32 @@ export default function LoginFeatureScreen() {
                 </View>
 
                 <View style={styles.fieldGroup}>
-                  <Text
-                    style={[
-                      styles.label,
-                      { color: isDark ? "#CBD5E1" : "#334155" },
-                    ]}
-                  >
-                    New Password (min 6 characters)
-                  </Text>
+                  <View style={styles.labelRow}>
+                    <Text
+                      style={[
+                        styles.label,
+                        {
+                          color: isDark ? "#CBD5E1" : "#334155",
+                          marginBottom: 0,
+                        },
+                      ]}
+                    >
+                      New Password (min 6 characters)
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() => setShowPassword(!showPassword)}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: "700",
+                          color: "#E11D48",
+                        }}
+                      >
+                        {showPassword ? "Hide" : "Show"}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                   <TextInput
                     value={newPassword}
                     onChangeText={(t) => {
@@ -509,7 +493,7 @@ export default function LoginFeatureScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  onPress={() => switchMode("LOGIN")}
+                  onPress={() => handleModeChange("LOGIN")}
                   style={styles.secondaryBtn}
                 >
                   <Text

@@ -12,6 +12,7 @@ import {
   createIndentBodySchema,
   instantBillBodySchema,
   spotBillBodySchema,
+  updateInvoiceBodySchema,
   collectDueBodySchema,
 } from "./retailer-orders.validation";
 
@@ -41,6 +42,14 @@ router.post(
   requireRoles(Role.ADMIN, Role.DSE),
   validateRequest({ body: instantBillBodySchema }),
   (req, res, next) => retailerOrdersController.instantBill(req, res, next),
+);
+
+// PUT /api/retailer-orders/:id (Edit delivered invoice with atomic stock & khata adjustment)
+router.put(
+  "/:id",
+  requireRoles(Role.ADMIN, Role.DSE),
+  validateRequest({ body: updateInvoiceBodySchema }),
+  (req, res, next) => retailerOrdersController.updateInvoice(req, res, next),
 );
 
 // POST /api/retailer-orders/spot-bill

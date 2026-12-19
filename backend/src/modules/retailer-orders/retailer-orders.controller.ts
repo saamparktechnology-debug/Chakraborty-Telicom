@@ -50,6 +50,23 @@ export class RetailerOrdersController {
     }
   }
 
+  async updateInvoice(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const order = await retailerOrdersService.updateInvoice(
+        req.params.id,
+        req.user!,
+        req.body,
+      );
+      res.status(200).json({ success: true, order });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async spotBill(
     req: Request,
     res: Response,

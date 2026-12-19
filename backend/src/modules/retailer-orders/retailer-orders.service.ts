@@ -14,6 +14,7 @@ import {
   createIndentBodySchema,
   instantBillBodySchema,
   spotBillBodySchema,
+  updateInvoiceBodySchema,
   collectDueBodySchema,
 } from "./retailer-orders.validation";
 
@@ -87,6 +88,7 @@ export class RetailerOrdersService {
       retailerId: o.retailerId,
       retailerName: o.retailer.shopName || o.retailer.name,
       retailerShopName: o.retailer.shopName || o.retailer.name,
+      retailerPhone: o.retailer.phone,
       dseId: o.dseId,
       dseName: o.dse ? o.dse.name : null,
       deliveryDate: o.deliveryDate.toISOString().slice(0, 10),
@@ -412,7 +414,11 @@ export class RetailerOrdersService {
           closingDue: Money.toDecimalString(closingDuePaise),
           billedAt: new Date(),
         },
-        include: { items: { include: { product: true } } },
+        include: {
+          retailer: { select: { id: true, name: true, shopName: true, phone: true } },
+          dse: { select: { id: true, name: true, phone: true } },
+          items: { include: { product: true } },
+        },
       });
 
       const billModeLabel = input.isGstBill
@@ -489,6 +495,325 @@ export class RetailerOrdersService {
       paidCash: input.paidCash,
       notes: input.notes || "Spot bill delivery",
       idempotencyKey: input.idempotencyKey,
+    });
+  }
+
+  async updateInvoice(
+    orderId: string,
+    actor: AuthenticatedUser,
+    input: z.infer<typeof updateInvoiceBodySchema>,
+  ) {
+    const paidUpiPaise = Money.toPaise(input.paidUpi);
+    const paidCashPaise = Money.toPaise(input.paidCash);
+    if (paidUpiPaise < 0n || paidCashPaise < 0n) {
+      throw new AppError(
+        400,
+        "INVALID_PAYMENT",
+        "Paid UPI and Cash amounts cannot be negative.",
+      );
+    }
+
+    const hasPositiveItem = input.deliveredItems.some(
+      (i) => i.deliveredQty > 0,
+    );
+    if (!hasPositiveItem) {
+      throw new AppError(
+        400,
+        "EMPTY_INVOICE",
+        "Invoice must contain at least one item with quantity greater than 0.",
+      );
+    }
+
+    return await prisma.$transaction(async (tx) => {
+      const order = await tx.retailerOrder.findUnique({
+        where: { id: orderId },
+        include: {
+          items: true,
+          retailer: true,
+        },
+      });
+
+      if (!order) {
+        throw new AppError(404, "ORDER_NOT_FOUND", "Invoice not found.");
+      }
+      if (order.status !== OrderStatus.DELIVERED) {
+        throw new AppError(
+          400,
+          "NOT_DELIVERED",
+          "Only billed/delivered invoices can be edited.",
+        );
+      }
+      if (
+        actor.role === Role.DSE &&
+        order.dseId !== actor.id &&
+        order.retailer.assignedDseId !== actor.id
+      ) {
+        throw new AppError(
+          403,
+          "FORBIDDEN_OWNERSHIP",
+          "You can only edit invoices for your assigned retailers.",
+        );
+      }
+
+      const existingQtyByProduct = new Map<string, number>();
+      for (const item of order.items) {
+        existingQtyByProduct.set(item.productId, item.deliveredQty);
+      }
+
+      const incomingQtyByProduct = new Map<string, number>();
+      for (const item of input.deliveredItems) {
+        incomingQtyByProduct.set(item.productId, item.deliveredQty);
+      }
+
+      const allProductIds = Array.from(
+        new Set([
+          ...existingQtyByProduct.keys(),
+          ...incomingQtyByProduct.keys(),
+        ]),
+      );
+
+      const products = await tx.product.findMany({
+        where: { id: { in: allProductIds } },
+      });
+      const productMap = new Map(products.map((p) => [p.id, p]));
+
+      const stockDseId =
+        actor.role === Role.DSE ? actor.id : order.dseId || null;
+
+      let billSubtotalPaise = 0n;
+      let totalTaxablePaise = 0n;
+      let totalGstPaise = 0n;
+
+      for (const productId of allProductIds) {
+        const oldQty = existingQtyByProduct.get(productId) || 0;
+        const newQty = incomingQtyByProduct.get(productId) || 0;
+        const delta = newQty - oldQty;
+
+        const product = productMap.get(productId);
+        if (!product) {
+          if (newQty > 0) {
+            throw new AppError(
+              404,
+              "PRODUCT_NOT_FOUND",
+              `Product ${productId} not found.`,
+            );
+          }
+          continue;
+        }
+
+        // Apply stock delta if quantity changed
+        if (delta !== 0) {
+          if (stockDseId) {
+            let dseStock = await tx.dseStock.findUnique({
+              where: {
+                dseId_productId: {
+                  dseId: stockDseId,
+                  productId: product.id,
+                },
+              },
+            });
+
+            if (delta > 0) {
+              if (!dseStock || dseStock.liveQty < delta) {
+                throw new AppError(
+                  400,
+                  "INSUFFICIENT_VEHICLE_STOCK",
+                  `Insufficient Vehicle Stock for ${product.name}: available ${dseStock?.liveQty || 0} units, need ${delta} additional units.`,
+                );
+              }
+              const updatedStock = await tx.dseStock.update({
+                where: { id: dseStock.id },
+                data: { liveQty: { decrement: delta } },
+              });
+              await tx.stockMovement.create({
+                data: {
+                  productId: product.id,
+                  dseId: stockDseId,
+                  recordedById: actor.id,
+                  movementType: StockMovementType.RETAILER_SALE_DEDUCTION,
+                  quantity: delta,
+                  godownBalanceAfter: product.godownStockQty,
+                  dseBalanceAfter: updatedStock.liveQty,
+                  referenceId: order.invoiceNumber,
+                  notes: `Invoice edit (+ ${delta} billed) on ${order.invoiceNumber}`,
+                },
+              });
+            } else {
+              const returnQty = Math.abs(delta);
+              const updatedStock = dseStock
+                ? await tx.dseStock.update({
+                    where: { id: dseStock.id },
+                    data: { liveQty: { increment: returnQty } },
+                  })
+                : await tx.dseStock.create({
+                    data: {
+                      dseId: stockDseId,
+                      productId: product.id,
+                      liveQty: returnQty,
+                    },
+                  });
+              await tx.stockMovement.create({
+                data: {
+                  productId: product.id,
+                  dseId: stockDseId,
+                  recordedById: actor.id,
+                  movementType: StockMovementType.DSE_RETURN,
+                  quantity: returnQty,
+                  godownBalanceAfter: product.godownStockQty,
+                  dseBalanceAfter: updatedStock.liveQty,
+                  referenceId: order.invoiceNumber,
+                  notes: `Invoice edit (returned ${returnQty} to vehicle) on ${order.invoiceNumber}`,
+                },
+              });
+            }
+          } else {
+            const currentGodownQty = product.godownStockQty ?? 0;
+            const nextGodownQty = Math.max(0, currentGodownQty - delta);
+            const updatedProd = await tx.product.update({
+              where: { id: product.id },
+              data: { godownStockQty: nextGodownQty },
+            });
+            product.godownStockQty = updatedProd.godownStockQty;
+
+            await tx.stockMovement.create({
+              data: {
+                productId: product.id,
+                recordedById: actor.id,
+                movementType:
+                  delta > 0
+                    ? StockMovementType.RETAILER_SALE_DEDUCTION
+                    : StockMovementType.DSE_RETURN,
+                quantity: Math.abs(delta),
+                godownBalanceAfter: updatedProd.godownStockQty,
+                referenceId: order.invoiceNumber,
+                notes: `Invoice edit adjustment (${delta > 0 ? "+" : ""}${delta}) on ${order.invoiceNumber}`,
+              },
+            });
+          }
+        }
+
+        const lineTotalPaise =
+          newQty > 0
+            ? Money.multiplyQty(product.retailerPrice.toString(), newQty)
+            : 0n;
+        const gstPct = Number(product.gstPercentage.toString());
+        const { taxablePaise, gstPaise } = this.computeInclusiveGstSplit(
+          lineTotalPaise,
+          Boolean(input.isGstBill),
+          gstPct,
+        );
+
+        billSubtotalPaise += lineTotalPaise;
+        totalTaxablePaise += taxablePaise;
+        totalGstPaise += gstPaise;
+
+        const existingLine = order.items.find((i) => i.productId === productId);
+        if (existingLine) {
+          await tx.retailerOrderItem.update({
+            where: { id: existingLine.id },
+            data: {
+              deliveredQty: newQty,
+              unitPrice: Money.toDecimalString(
+                Money.toPaise(product.retailerPrice.toString()),
+              ),
+              gstPercentage: input.isGstBill ? gstPct.toFixed(2) : "0.00",
+              taxableAmount: Money.toDecimalString(taxablePaise),
+              gstAmount: Money.toDecimalString(gstPaise),
+              lineTotal: Money.toDecimalString(lineTotalPaise),
+            },
+          });
+        } else if (newQty > 0) {
+          await tx.retailerOrderItem.create({
+            data: {
+              orderId: order.id,
+              productId: product.id,
+              indentedQty: newQty,
+              deliveredQty: newQty,
+              unitPrice: Money.toDecimalString(
+                Money.toPaise(product.retailerPrice.toString()),
+              ),
+              gstPercentage: input.isGstBill ? gstPct.toFixed(2) : "0.00",
+              taxableAmount: Money.toDecimalString(taxablePaise),
+              gstAmount: Money.toDecimalString(gstPaise),
+              lineTotal: Money.toDecimalString(lineTotalPaise),
+            },
+          });
+        }
+      }
+
+      const oldSubtotalPaise = Money.toPaise(order.subtotal.toString());
+      const oldPaidUpiPaise = Money.toPaise(order.paidUpi.toString());
+      const oldPaidCashPaise = Money.toPaise(order.paidCash.toString());
+      const oldNetImpactPaise =
+        oldSubtotalPaise - (oldPaidUpiPaise + oldPaidCashPaise);
+
+      const newNetImpactPaise =
+        billSubtotalPaise - (paidUpiPaise + paidCashPaise);
+      const balanceDeltaPaise = newNetImpactPaise - oldNetImpactPaise;
+
+      const prevDueSnapshotPaise = Money.toPaise(
+        order.previousDueSnapshot.toString(),
+      );
+      const newTotalPayablePaise = prevDueSnapshotPaise + billSubtotalPaise;
+      const newClosingDuePaise =
+        newTotalPayablePaise - (paidUpiPaise + paidCashPaise);
+
+      const updatedOrder = await tx.retailerOrder.update({
+        where: { id: order.id },
+        data: {
+          isGstBill: Boolean(input.isGstBill),
+          taxableSubtotal: Money.toDecimalString(totalTaxablePaise),
+          gstAmount: Money.toDecimalString(totalGstPaise),
+          subtotal: Money.toDecimalString(billSubtotalPaise),
+          totalPayable: Money.toDecimalString(newTotalPayablePaise),
+          paidUpi: Money.toDecimalString(paidUpiPaise),
+          paidCash: Money.toDecimalString(paidCashPaise),
+          closingDue: Money.toDecimalString(newClosingDuePaise),
+        },
+        include: {
+          retailer: {
+            select: { id: true, name: true, shopName: true, phone: true },
+          },
+          dse: { select: { id: true, name: true, phone: true } },
+          items: { include: { product: true } },
+        },
+      });
+
+      if (balanceDeltaPaise !== 0n) {
+        const currentBal = await tx.retailerBalance.findUnique({
+          where: { retailerId: order.retailerId },
+        });
+        const currentDuePaise = Money.toPaise(
+          currentBal ? currentBal.currentDue.toString() : "0.00",
+        );
+        const adjustedDuePaise = currentDuePaise + balanceDeltaPaise;
+
+        await tx.retailerBalance.upsert({
+          where: { retailerId: order.retailerId },
+          update: { currentDue: Money.toDecimalString(adjustedDuePaise) },
+          create: {
+            retailerId: order.retailerId,
+            currentDue: Money.toDecimalString(adjustedDuePaise),
+          },
+        });
+
+        await tx.ledgerTransaction.create({
+          data: {
+            userId: order.retailerId,
+            recordedById: actor.id,
+            entryType: LedgerEntryType.MANUAL_ADJUSTMENT,
+            amount: Money.toDecimalString(
+              balanceDeltaPaise < 0n ? -balanceDeltaPaise : balanceDeltaPaise,
+            ),
+            referenceId: order.invoiceNumber,
+            notes:
+              input.notes ||
+              `Invoice ${order.invoiceNumber} edited (Net due ${balanceDeltaPaise > 0n ? "+" : "-"}₹${Money.toDecimalString(balanceDeltaPaise < 0n ? -balanceDeltaPaise : balanceDeltaPaise)})`,
+          },
+        });
+      }
+
+      return updatedOrder;
     });
   }
 

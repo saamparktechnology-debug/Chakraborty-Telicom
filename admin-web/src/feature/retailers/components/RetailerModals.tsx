@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   RetailerShop,
+  DseOption,
   OnboardRetailerPayload,
   CollectDuePayload,
   LedgerPassbookEntry,
@@ -13,47 +14,108 @@ export function OnboardRetailerModal({
   isOpen,
   onClose,
   onSave,
+  dseOptions = [],
+  currentUserRole = "ADMIN",
 }: {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (payload: OnboardRetailerPayload) => void;
+  onSave: (payload: OnboardRetailerPayload) => Promise<void> | void;
+  dseOptions?: DseOption[];
+  currentUserRole?: string;
 }) {
-  const [shopName, setShopName] = useState("Maa Tara Sweet & Dairy");
-  const [name, setName] = useState("Debashis Das");
-  const [phone, setPhone] = useState("9831122334");
-  const [address, setAddress] = useState("GT Road, Howrah");
+  const [shopName, setShopName] = useState("");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [address, setAddress] = useState("");
   const [assignedDseId, setAssignedDseId] = useState<string>("");
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setShopName("");
+      setName("");
+      setPhone("");
+      setPassword("");
+      setShowPassword(false);
+      setAddress("");
+      setAssignedDseId("");
+      setFormError(null);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPhone = phone.replace(/\D/g, "").slice(0, 10);
+    if (!shopName.trim()) {
+      setFormError("Shop name is required.");
+      return;
+    }
+    if (name.trim().length < 2) {
+      setFormError("Proprietor name must be at least 2 characters.");
+      return;
+    }
+    if (cleanPhone.length !== 10) {
+      setFormError("Please enter a valid 10-digit mobile number.");
+      return;
+    }
+    if (!password || password.length < 6) {
+      setFormError("Password must be at least 6 characters.");
+      return;
+    }
+
+    setSaving(true);
+    setFormError(null);
+    try {
+      await onSave({
+        shopName: shopName.trim(),
+        name: name.trim(),
+        phone: cleanPhone,
+        password,
+        address: address.trim(),
+        assignedDseId: currentUserRole === "ADMIN" ? assignedDseId || null : null,
+      });
+    } catch (err: unknown) {
+      setFormError(
+        err instanceof Error ? err.message : "Failed to onboard retailer.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-2xl">
+    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 max-w-md w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between">
-          <h3 className="text-lg font-bold text-slate-900">
-            + Onboard B2B Retailer
-          </h3>
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
+              B2B Retailer Onboarding
+            </span>
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+              + Onboard B2B Retailer
+            </h3>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 font-bold"
+            className="text-slate-400 hover:text-slate-600 font-bold"
           >
             ✕
           </button>
         </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            onSave({
-              shopName,
-              name,
-              phone,
-              address,
-              assignedDseId: assignedDseId || null,
-            });
-          }}
-          className="space-y-3 text-xs"
-        >
+
+        {formError && (
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+            {formError}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
           <div>
             <label className="block font-semibold mb-1">Shop Name</label>
             <input
@@ -61,7 +123,8 @@ export function OnboardRetailerModal({
               required
               value={shopName}
               onChange={(e) => setShopName(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300"
+              placeholder="e.g. Maa Tara Sweet & Dairy"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700"
             />
           </div>
           <div>
@@ -71,7 +134,8 @@ export function OnboardRetailerModal({
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300"
+              placeholder="e.g. Debashis Das"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700"
             />
           </div>
           <div>
@@ -81,41 +145,92 @@ export function OnboardRetailerModal({
             <input
               type="text"
               required
+              maxLength={10}
               pattern="\d{10}"
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono"
+              onChange={(e) =>
+                setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))
+              }
+              placeholder="e.g. 9831122334"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-mono"
+            />
+          </div>
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block font-semibold">
+                Account Password (min 6 chars)
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="text-[11px] font-bold text-indigo-600 hover:text-indigo-700"
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
+            <input
+              type={showPassword ? "text" : "password"}
+              required
+              minLength={6}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Set login password for retailer"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-mono"
             />
           </div>
           <div>
             <label className="block font-semibold mb-1">
-              Assigned DSE (or Direct Admin)
+              Shop Address / Beat Area
             </label>
-            <select
-              value={assignedDseId}
-              onChange={(e) => setAssignedDseId(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold"
-            >
-              <option value="">
-                None — Direct Retailer (Handled by Admin)
-              </option>
-              <option value="u-dse-1">Rahul DSE (9999999991)</option>
-              <option value="u-dse-2">Vikram DSE (9999999992)</option>
-            </select>
+            <input
+              type="text"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="e.g. GT Road, Howrah"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700"
+            />
           </div>
+
+          {currentUserRole === "ADMIN" ? (
+            <div>
+              <label className="block font-semibold mb-1">
+                Assigned DSE (or Direct Admin)
+              </label>
+              <select
+                value={assignedDseId}
+                onChange={(e) => setAssignedDseId(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold"
+              >
+                <option value="">
+                  None — Direct Retailer (Handled by Admin)
+                </option>
+                {dseOptions.map((dse) => (
+                  <option key={dse.id} value={dse.id}>
+                    {dse.name} ({dse.phone})
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-semibold">
+              This retailer will be automatically assigned to your DSE beat.
+            </div>
+          )}
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border"
+              className="px-4 py-2 rounded-xl border border-slate-300 font-semibold"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-bold"
+              disabled={saving}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold"
             >
-              Onboard Retailer
+              {saving ? "Onboarding..." : "Onboard Retailer"}
             </button>
           </div>
         </form>
@@ -133,9 +248,17 @@ export function CollectDueModal({
   onClose: () => void;
   onSubmit: (payload: CollectDuePayload) => void;
 }) {
-  const [paidUpi, setPaidUpi] = useState("300");
-  const [paidCash, setPaidCash] = useState("200");
+  const [paidUpi, setPaidUpi] = useState("0");
+  const [paidCash, setPaidCash] = useState("0");
   const [notes, setNotes] = useState("Standalone Khata settlement");
+
+  useEffect(() => {
+    if (retailer) {
+      setPaidUpi("0");
+      setPaidCash("0");
+      setNotes("Standalone Khata settlement");
+    }
+  }, [retailer]);
 
   if (!retailer) return null;
 

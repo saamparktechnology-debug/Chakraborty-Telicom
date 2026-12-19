@@ -6,6 +6,8 @@ import { validateRequest } from "../../middlewares/validate.middleware";
 import {
   onboardUserBodySchema,
   listRetailersQuerySchema,
+  adminResetPasswordParamsSchema,
+  adminResetPasswordBodySchema,
 } from "./users.validation";
 
 const router = Router();
@@ -18,6 +20,17 @@ router.post(
   requireRoles(Role.ADMIN, Role.DSE),
   validateRequest({ body: onboardUserBodySchema }),
   (req, res, next) => usersController.onboard(req, res, next),
+);
+
+// POST /api/users/:id/reset-password (Admin: any user; DSE: assigned Retailer/Customer)
+router.post(
+  "/:id/reset-password",
+  requireRoles(Role.ADMIN, Role.DSE),
+  validateRequest({
+    params: adminResetPasswordParamsSchema,
+    body: adminResetPasswordBodySchema,
+  }),
+  (req, res, next) => usersController.resetUserPassword(req, res, next),
 );
 
 // GET /api/users/dse

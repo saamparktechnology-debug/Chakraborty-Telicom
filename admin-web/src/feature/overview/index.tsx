@@ -11,6 +11,7 @@ import { NextDayLoadingSheetTable } from './components/NextDayLoadingSheetTable'
 import { OverdueRetailersTable } from './components/OverdueRetailersTable';
 import { DsePerformanceTable } from './components/DsePerformanceTable';
 import { RecentLedgerTable } from './components/RecentLedgerTable';
+import { TaxReportExportCard } from './components/TaxReportExportCard';
 import { formatInr } from '@/lib/export-utils';
 
 export default function OverviewFeature() {
@@ -41,7 +42,7 @@ export default function OverviewFeature() {
           <span className="text-xs font-mono font-semibold text-indigo-600">/overview</span>
           <h1 className="text-2xl font-bold text-slate-900">Executive Analytics Dashboard</h1>
           <p className="text-xs text-slate-500">
-            100% live MySQL metrics: B2B revenue, split Cash/UPI reconciliation, category breakdown, and morning loading sheet
+            100% live MySQL metrics: B2B revenue, split Cash/UPI reconciliation, category breakdown, morning loading sheet &amp; GST tax CSV export
           </p>
         </div>
 
@@ -53,6 +54,9 @@ export default function OverviewFeature() {
           {loading ? 'Refreshing MySQL Data...' : 'Refresh Live Metrics'}
         </button>
       </div>
+
+      {/* GST / Tax Filing CSV Export Panel */}
+      <TaxReportExportCard />
 
       {actionMessage && (
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between">

@@ -1,11 +1,15 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { useDseManagement } from "./hooks/useDseManagement";
 import { DseScorecardGrid } from "./components/DseScorecardGrid";
 import { DseReconciliationTable } from "./components/DseReconciliationTable";
 import { CreateDseModal } from "./components/CreateDseModal";
 import { StockManagementPanel } from "./components/StockManagementPanel";
+import {
+  ResetPasswordModal,
+  ResetPasswordTarget,
+} from "@/components/ResetPasswordModal";
 
 export function DseManagementFeature() {
   const {
@@ -17,6 +21,11 @@ export function DseManagementFeature() {
     setIsModalOpen,
     handleCreateDse,
   } = useDseManagement();
+
+  const [resetTarget, setResetTarget] = useState<ResetPasswordTarget | null>(
+    null,
+  );
+  const [resetMessage, setResetMessage] = useState<string | null>(null);
 
   return (
     <div className="space-y-6">
@@ -43,9 +52,18 @@ export function DseManagementFeature() {
           {error}
         </div>
       )}
-      {feedback && (
-        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
-          {feedback}
+      {(feedback || resetMessage) && (
+        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between">
+          <span>{resetMessage || feedback}</span>
+          {resetMessage && (
+            <button
+              type="button"
+              onClick={() => setResetMessage(null)}
+              className="text-emerald-700 font-bold"
+            >
+              ✕
+            </button>
+          )}
         </div>
       )}
 
@@ -58,7 +76,17 @@ export function DseManagementFeature() {
         </div>
       ) : (
         <>
-          <DseScorecardGrid dses={dses} />
+          <DseScorecardGrid
+            dses={dses}
+            onResetPassword={(dse) =>
+              setResetTarget({
+                id: dse.id,
+                name: dse.name,
+                phone: dse.phone,
+                role: "DSE",
+              })
+            }
+          />
           <DseReconciliationTable dses={dses} />
         </>
       )}
@@ -68,6 +96,12 @@ export function DseManagementFeature() {
         onClose={() => setIsModalOpen(false)}
         onCreate={(data) => handleCreateDse({ ...data, role: "DSE" })}
         onSubmit={(data) => handleCreateDse({ ...data, role: "DSE" })}
+      />
+
+      <ResetPasswordModal
+        target={resetTarget}
+        onClose={() => setResetTarget(null)}
+        onSuccess={(msg) => setResetMessage(msg)}
       />
     </div>
   );

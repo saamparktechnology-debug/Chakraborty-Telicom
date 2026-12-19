@@ -27,7 +27,21 @@ const envSchema = z.object({
   LOW_WALLET_THRESHOLD_INR: z.coerce.number().positive().default(150.0),
   INVOICE_NUMBER_PREFIX: z.string().default("INV-2026-"),
   CUSTOMER_BILL_PREFIX: z.string().default("BILL-2026-"),
-  SMS_API_KEY: z.string(),
+
+  // StartMessaging OTP SMS Configuration (https://startmessaging.com)
+  STARTMESSAGING_API_KEY: z.string().optional().default(""),
+  STARTMESSAGING_TEMPLATE_ID: z.string().optional().default(""),
+  STARTMESSAGING_APP_NAME: z
+    .string()
+    .optional()
+    .default("Amul Party Distribution"),
+  STARTMESSAGING_API_URL: z
+    .string()
+    .optional()
+    .default("https://api.startmessaging.com"),
+
+  // Legacy optional key kept for backward compatibility
+  SMS_API_KEY: z.string().optional().default(""),
 });
 
 export const env = envSchema.parse(process.env);

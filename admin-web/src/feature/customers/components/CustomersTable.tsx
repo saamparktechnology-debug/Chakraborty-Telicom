@@ -9,9 +9,16 @@ interface Props {
   onTopUp: (customer: CustomerRecord) => void;
   onConfirmDrop: (customer: CustomerRecord) => void;
   onSendBill: (customer: CustomerRecord) => void;
+  onResetPassword?: (customer: CustomerRecord) => void;
 }
 
-export function CustomersTable({ customers, onTopUp, onConfirmDrop, onSendBill }: Props) {
+export function CustomersTable({
+  customers,
+  onTopUp,
+  onConfirmDrop,
+  onSendBill,
+  onResetPassword,
+}: Props) {
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
       <div className="overflow-x-auto">
@@ -89,6 +96,15 @@ export function CustomersTable({ customers, onTopUp, onConfirmDrop, onSendBill }
                     >
                       Send PDF Bill
                     </button>
+                    {onResetPassword && (
+                      <button
+                        type="button"
+                        onClick={() => onResetPassword(c)}
+                        className="px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold"
+                      >
+                        Reset Password
+                      </button>
+                    )}
                   </td>
                 </tr>
               );

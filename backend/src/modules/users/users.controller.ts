@@ -11,6 +11,19 @@ export class UsersController {
     }
   }
 
+  async resetUserPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await usersService.resetUserPassword(
+        req.user!,
+        req.params.id,
+        req.body.newPassword,
+      );
+      res.status(200).json({ success: true, ...result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async listDses(_req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const dses = await usersService.listDses();
