@@ -62,6 +62,36 @@ export class StockController {
       next(error);
     }
   }
+
+  async getEodCashSummary(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const dateStr = req.query.date as string | undefined;
+      const data = await stockService.getEodCashSummary(req.user!, dateStr);
+      res.status(200).json({ success: true, ...data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async recordDseCashHandover(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const result = await stockService.recordDseCashHandover(
+        req.user!,
+        req.body,
+      );
+      res.status(201).json({ success: true, ...result });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export const stockController = new StockController();

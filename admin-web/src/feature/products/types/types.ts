@@ -7,6 +7,7 @@ export interface ProductItem {
   category: string;
   unitType: ProductUnitType;
   unitsPerCrate: number;
+  purchasePrice: string;
   retailerPrice: string;
   customerPrice: string;
   gstPercentage: number;
@@ -25,6 +26,7 @@ export interface SaveProductPayload {
   category: string;
   unitType: ProductUnitType;
   unitsPerCrate: number;
+  purchasePrice: string;
   retailerPrice: string;
   customerPrice: string;
   gstPercentage: number;

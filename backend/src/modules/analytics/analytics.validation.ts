@@ -12,4 +12,11 @@ export const analyticsTaxReportQuerySchema = z.object({
   format: z.enum(['json', 'csv']).optional().default('csv'),
 });
 
+export const analyticsProfitLossQuerySchema = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid from date (YYYY-MM-DD)').optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid to date (YYYY-MM-DD)').optional(),
+  channel: z.enum(['ALL', 'B2B', 'B2C']).optional().default('ALL'),
+});
+
 export type TaxReportQuery = z.infer<typeof analyticsTaxReportQuerySchema>;
+export type ProfitLossQuery = z.infer<typeof analyticsProfitLossQuerySchema>;

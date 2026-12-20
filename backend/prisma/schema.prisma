@@ -87,7 +87,9 @@ recordedLedgers     LedgerTransaction[]    @relation("RecordedByLedger")
 authSessions        AuthSession[]
 dseStocks           DseStock[]             @relation("DseVehicleStocks")
 dseStockMovements   StockMovement[]        @relation("DseStockMovements")
-recordedMovements   StockMovement[]        @relation("ActorStockMovements")
+recordedMovements     StockMovement[]        @relation("ActorStockMovements")
+dseCashHandovers      DseCashHandover[]      @relation("DseCashHandovers")
+receivedCashHandovers DseCashHandover[]      @relation("AdminReceivedHandovers")
 
 @@index([role])
 @@index([assignedDseId])
@@ -101,6 +103,7 @@ name                String
 category            String          @db.VarChar(64)
 unitType            ProductUnitType @default(Pouch) @map("unit_type")
 unitsPerCrate       Int             @default(24) @map("units_per_crate")
+purchasePrice       Decimal         @default(0.00) @map("purchase_price") @db.Decimal(12, 2)
 retailerPrice       Decimal         @map("retailer_price") @db.Decimal(12, 2)
 customerPrice       Decimal         @map("customer_price") @db.Decimal(12, 2)
 gstPercentage       Decimal         @default(0.00) @map("gst_percentage") @db.Decimal(5, 2)
@@ -218,6 +221,7 @@ orderId       String        @map("order_id")
 productId     String        @map("product_id")
 indentedQty   Int           @default(0) @map("indented_qty")
 deliveredQty  Int           @default(0) @map("delivered_qty")
+purchasePrice Decimal       @default(0.00) @map("purchase_price") @db.Decimal(12, 2)
 unitPrice     Decimal       @map("unit_price") @db.Decimal(12, 2)
 gstPercentage Decimal       @default(0.00) @map("gst_percentage") @db.Decimal(5, 2)
 taxableAmount Decimal       @default(0.00) @map("taxable_amount") @db.Decimal(14, 2)
@@ -271,6 +275,7 @@ isGstBill          Boolean  @default(false) @map("is_gst_bill")
 gstPercentage      Decimal  @default(0.00) @map("gst_percentage") @db.Decimal(5, 2)
 taxableAmount      Decimal  @default(0.00) @map("taxable_amount") @db.Decimal(14, 2)
 gstAmount          Decimal  @default(0.00) @map("gst_amount") @db.Decimal(14, 2)
+purchasePrice      Decimal  @default(0.00) @map("purchase_price") @db.Decimal(12, 2)
 deductedAmount     Decimal  @map("deducted_amount") @db.Decimal(14, 2)
 walletBalanceAfter Decimal  @map("wallet_balance_after") @db.Decimal(14, 2)
 createdAt          DateTime @default(now()) @map("created_at")
@@ -335,4 +340,26 @@ user             User      @relation(fields: [userId], references: [id], onDelet
 
 @@index([userId])
 @@map("auth_sessions")
+}
+
+model DseCashHandover {
+id             String   @id @default(uuid())
+dseId          String   @map("dse_id")
+receivedById   String   @map("received_by_id")
+handoverDate   DateTime @map("handover_date")
+expectedCash   Decimal  @default(0.00) @map("expected_cash") @db.Decimal(14, 2)
+expectedUpi    Decimal  @default(0.00) @map("expected_upi") @db.Decimal(14, 2)
+handedOverCash Decimal  @default(0.00) @map("handed_over_cash") @db.Decimal(14, 2)
+handedOverUpi  Decimal  @default(0.00) @map("handed_over_upi") @db.Decimal(14, 2)
+shortageAmount Decimal  @default(0.00) @map("shortage_amount") @db.Decimal(14, 2)
+referenceNo    String?  @map("reference_no") @db.VarChar(80)
+notes          String?  @db.Text
+createdAt      DateTime @default(now()) @map("created_at")
+
+dse            User     @relation("DseCashHandovers", fields: [dseId], references: [id], onDelete: Cascade)
+receivedBy     User     @relation("AdminReceivedHandovers", fields: [receivedById], references: [id])
+
+@@index([dseId, handoverDate])
+@@index([handoverDate])
+@@map("dse_cash_handovers")
 }

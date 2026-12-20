@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { Role, StockMovementType } from "@prisma/client";
+import { LedgerEntryType, Role, StockMovementType } from "@prisma/client";
+import { Money } from "../../config/money";
 import { prisma } from "../../config/database";
 import { AppError } from "../../middlewares/error.middleware";
 import { AuthenticatedUser } from "../../middlewares/auth.middleware";
@@ -7,6 +8,7 @@ import {
   amulInwardStockBodySchema,
   allocateToDseBodySchema,
   returnFromDseBodySchema,
+  recordDseCashHandoverBodySchema,
 } from "./stock.validation";
 
 export class StockService {
@@ -401,6 +403,288 @@ export class StockService {
       return returned;
     });
   }
+
+  /**
+   * 4. End-of-Day DSE Cash & UPI Handover Summary (Collected vs Handed Over to Admin)
+   */
+  async getEodCashSummary(actor: AuthenticatedUser, dateStr?: string) {
+    const targetDate = dateStr || new Date().toISOString().slice(0, 10);
+    const dayStart = new Date(`${targetDate}T00:00:00.000Z`);
+    const dayEnd = new Date(`${targetDate}T23:59:59.999Z`);
+
+    const dseWhere =
+      actor.role === Role.DSE
+        ? { id: actor.id, role: Role.DSE }
+        : { role: Role.DSE, isActive: true };
+
+    const [dses, dayLedgers, dayHandovers, recentHandovers] = await Promise.all([
+      prisma.user.findMany({
+        where: dseWhere,
+        select: { id: true, name: true, phone: true, address: true },
+        orderBy: { name: "asc" },
+      }),
+      prisma.ledgerTransaction.findMany({
+        where: {
+          createdAt: { gte: dayStart, lte: dayEnd },
+          entryType: {
+            in: [
+              LedgerEntryType.PAYMENT_CASH_CREDIT,
+              LedgerEntryType.PAYMENT_UPI_CREDIT,
+            ],
+          },
+          ...(actor.role === Role.DSE ? { recordedById: actor.id } : {}),
+        },
+      }),
+      prisma.dseCashHandover.findMany({
+        where: {
+          handoverDate: { gte: dayStart, lte: dayEnd },
+          ...(actor.role === Role.DSE ? { dseId: actor.id } : {}),
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.dseCashHandover.findMany({
+        where: actor.role === Role.DSE ? { dseId: actor.id } : {},
+        include: {
+          dse: { select: { id: true, name: true, phone: true } },
+          receivedBy: { select: { id: true, name: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+      }),
+    ]);
+
+    const dseSettlements = dses.map((dse) => {
+      let collectedCashPaise = 0n;
+      let collectedUpiPaise = 0n;
+
+      for (const l of dayLedgers) {
+        if (l.recordedById !== dse.id) continue;
+        const amt = Money.toPaise(l.amount.toString());
+        if (l.entryType === LedgerEntryType.PAYMENT_CASH_CREDIT) {
+          collectedCashPaise += amt;
+        } else if (l.entryType === LedgerEntryType.PAYMENT_UPI_CREDIT) {
+          collectedUpiPaise += amt;
+        }
+      }
+
+      let handedOverCashPaise = 0n;
+      let handedOverUpiPaise = 0n;
+      let handoverCount = 0;
+
+      for (const h of dayHandovers) {
+        if (h.dseId !== dse.id) continue;
+        handedOverCashPaise += Money.toPaise(h.handedOverCash.toString());
+        handedOverUpiPaise += Money.toPaise(h.handedOverUpi.toString());
+        handoverCount += 1;
+      }
+
+      const collectedTotalPaise = collectedCashPaise + collectedUpiPaise;
+      const handedOverTotalPaise = handedOverCashPaise + handedOverUpiPaise;
+      const pendingCashPaise = collectedCashPaise - handedOverCashPaise;
+      const pendingUpiPaise = collectedUpiPaise - handedOverUpiPaise;
+      const pendingTotalPaise = collectedTotalPaise - handedOverTotalPaise;
+
+      let status: "NO_COLLECTION" | "PENDING" | "PARTIAL" | "SETTLED" | "EXCESS";
+      if (collectedTotalPaise === 0n && handedOverTotalPaise === 0n) {
+        status = "NO_COLLECTION";
+      } else if (pendingTotalPaise === 0n) {
+        status = "SETTLED";
+      } else if (pendingTotalPaise < 0n) {
+        status = "EXCESS";
+      } else if (handedOverTotalPaise > 0n) {
+        status = "PARTIAL";
+      } else {
+        status = "PENDING";
+      }
+
+      return {
+        dseId: dse.id,
+        dseName: dse.name,
+        dsePhone: dse.phone,
+        beat: dse.address,
+        collectedCash: Money.toDecimalString(collectedCashPaise),
+        collectedUpi: Money.toDecimalString(collectedUpiPaise),
+        collectedTotal: Money.toDecimalString(collectedTotalPaise),
+        handedOverCash: Money.toDecimalString(handedOverCashPaise),
+        handedOverUpi: Money.toDecimalString(handedOverUpiPaise),
+        handedOverTotal: Money.toDecimalString(handedOverTotalPaise),
+        pendingCash: Money.toDecimalString(pendingCashPaise),
+        pendingUpi: Money.toDecimalString(pendingUpiPaise),
+        pendingTotal: Money.toDecimalString(pendingTotalPaise),
+        handoverCount,
+        status,
+      };
+    });
+
+    let totalCollectedCashPaise = 0n;
+    let totalCollectedUpiPaise = 0n;
+    let totalHandedOverCashPaise = 0n;
+    let totalHandedOverUpiPaise = 0n;
+
+    for (const row of dseSettlements) {
+      totalCollectedCashPaise += Money.toPaise(row.collectedCash);
+      totalCollectedUpiPaise += Money.toPaise(row.collectedUpi);
+      totalHandedOverCashPaise += Money.toPaise(row.handedOverCash);
+      totalHandedOverUpiPaise += Money.toPaise(row.handedOverUpi);
+    }
+
+    const totalCollectedPaise = totalCollectedCashPaise + totalCollectedUpiPaise;
+    const totalHandedOverPaise =
+      totalHandedOverCashPaise + totalHandedOverUpiPaise;
+
+    return {
+      date: targetDate,
+      totals: {
+        collectedCash: Money.toDecimalString(totalCollectedCashPaise),
+        collectedUpi: Money.toDecimalString(totalCollectedUpiPaise),
+        collectedTotal: Money.toDecimalString(totalCollectedPaise),
+        handedOverCash: Money.toDecimalString(totalHandedOverCashPaise),
+        handedOverUpi: Money.toDecimalString(totalHandedOverUpiPaise),
+        handedOverTotal: Money.toDecimalString(totalHandedOverPaise),
+        pendingCash: Money.toDecimalString(
+          totalCollectedCashPaise - totalHandedOverCashPaise,
+        ),
+        pendingUpi: Money.toDecimalString(
+          totalCollectedUpiPaise - totalHandedOverUpiPaise,
+        ),
+        pendingTotal: Money.toDecimalString(
+          totalCollectedPaise - totalHandedOverPaise,
+        ),
+      },
+      dseSettlements,
+      recentHandovers: recentHandovers.map((h) => {
+        const cashP = Money.toPaise(h.handedOverCash.toString());
+        const upiP = Money.toPaise(h.handedOverUpi.toString());
+        return {
+          id: h.id,
+          dseId: h.dseId,
+          dseName: h.dse.name,
+          dsePhone: h.dse.phone,
+          handoverDate: h.handoverDate.toISOString().slice(0, 10),
+          expectedCash: h.expectedCash.toString(),
+          expectedUpi: h.expectedUpi.toString(),
+          handedOverCash: h.handedOverCash.toString(),
+          handedOverUpi: h.handedOverUpi.toString(),
+          handedOverTotal: Money.toDecimalString(cashP + upiP),
+          shortageAmount: h.shortageAmount.toString(),
+          referenceNo: h.referenceNo,
+          notes: h.notes,
+          receivedByName: h.receivedBy.name,
+          createdAt: h.createdAt.toISOString(),
+        };
+      }),
+    };
+  }
+
+  /**
+   * 5. Admin records End-of-Day Cash / UPI money received from a DSE
+   */
+  async recordDseCashHandover(
+    actor: AuthenticatedUser,
+    input: z.infer<typeof recordDseCashHandoverBodySchema>,
+  ) {
+    const dse = await prisma.user.findUnique({ where: { id: input.dseId } });
+    if (!dse || dse.role !== Role.DSE) {
+      throw new AppError(404, "DSE_NOT_FOUND", "Target DSE account not found.");
+    }
+
+    const cashPaise = Money.toPaise(input.handedOverCash ?? 0);
+    const upiPaise = Money.toPaise(input.handedOverUpi ?? 0);
+    if (cashPaise < 0n || upiPaise < 0n || cashPaise + upiPaise <= 0n) {
+      throw new AppError(
+        400,
+        "INVALID_HANDOVER_AMOUNT",
+        "Enter a positive Cash or UPI handover amount greater than ₹0.",
+      );
+    }
+
+    const targetDate =
+      input.handoverDate || new Date().toISOString().slice(0, 10);
+    const dayStart = new Date(`${targetDate}T00:00:00.000Z`);
+    const dayEnd = new Date(`${targetDate}T23:59:59.999Z`);
+
+    const [dayLedgers, priorHandovers] = await Promise.all([
+      prisma.ledgerTransaction.findMany({
+        where: {
+          recordedById: dse.id,
+          createdAt: { gte: dayStart, lte: dayEnd },
+          entryType: {
+            in: [
+              LedgerEntryType.PAYMENT_CASH_CREDIT,
+              LedgerEntryType.PAYMENT_UPI_CREDIT,
+            ],
+          },
+        },
+      }),
+      prisma.dseCashHandover.findMany({
+        where: {
+          dseId: dse.id,
+          handoverDate: { gte: dayStart, lte: dayEnd },
+        },
+      }),
+    ]);
+
+    let expectedCashPaise = 0n;
+    let expectedUpiPaise = 0n;
+    for (const l of dayLedgers) {
+      const amt = Money.toPaise(l.amount.toString());
+      if (l.entryType === LedgerEntryType.PAYMENT_CASH_CREDIT) {
+        expectedCashPaise += amt;
+      } else if (l.entryType === LedgerEntryType.PAYMENT_UPI_CREDIT) {
+        expectedUpiPaise += amt;
+      }
+    }
+
+    let alreadyHandedPaise = 0n;
+    for (const h of priorHandovers) {
+      alreadyHandedPaise +=
+        Money.toPaise(h.handedOverCash.toString()) +
+        Money.toPaise(h.handedOverUpi.toString());
+    }
+
+    const expectedTotalPaise = expectedCashPaise + expectedUpiPaise;
+    const newTotalHandedPaise = alreadyHandedPaise + cashPaise + upiPaise;
+    const shortagePaise = expectedTotalPaise - newTotalHandedPaise;
+
+    const handover = await prisma.dseCashHandover.create({
+      data: {
+        dseId: dse.id,
+        receivedById: actor.id,
+        handoverDate: dayStart,
+        expectedCash: Money.toDecimalString(expectedCashPaise),
+        expectedUpi: Money.toDecimalString(expectedUpiPaise),
+        handedOverCash: Money.toDecimalString(cashPaise),
+        handedOverUpi: Money.toDecimalString(upiPaise),
+        shortageAmount: Money.toDecimalString(shortagePaise),
+        referenceNo:
+          input.referenceNo || `EOD-CASH-${Date.now().toString().slice(-6)}`,
+        notes:
+          input.notes ||
+          `EOD cash/UPI handover received from ${dse.name} by ${actor.name}`,
+      },
+      include: {
+        dse: { select: { id: true, name: true, phone: true } },
+        receivedBy: { select: { id: true, name: true } },
+      },
+    });
+
+    return {
+      handover: {
+        id: handover.id,
+        dseId: handover.dseId,
+        dseName: handover.dse.name,
+        handoverDate: targetDate,
+        handedOverCash: handover.handedOverCash.toString(),
+        handedOverUpi: handover.handedOverUpi.toString(),
+        shortageAmount: handover.shortageAmount.toString(),
+        referenceNo: handover.referenceNo,
+        notes: handover.notes,
+        receivedByName: handover.receivedBy.name,
+        createdAt: handover.createdAt.toISOString(),
+      },
+    };
+  }
+
 }
 
 export const stockService = new StockService();

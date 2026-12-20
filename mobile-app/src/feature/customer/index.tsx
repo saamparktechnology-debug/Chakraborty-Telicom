@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -9,9 +9,11 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AppHeader } from "../../components/AppHeader";
+import { ProductImageZoomModal } from "../../components/ProductImageZoomModal";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useCustomerSubscription } from "./hooks/useCustomerSubscription";
 import { exportAndShareHtmlPdf } from "../../lib/pdf-export";
@@ -19,7 +21,16 @@ import { CustomerMonthlyBillItem } from "./types/customer.types";
 
 export default function CustomerFeatureScreen() {
   const theme = useAuthStore((s) => s.theme);
+  const apiBaseUrl = useAuthStore((s) => s.apiBaseUrl);
   const isDark = theme === "dark";
+  const [zoomImage, setZoomImage] = useState<{ uri: string; title: string } | null>(null);
+
+  const backendOrigin = apiBaseUrl.replace(/\/api\/?$/, "");
+  const resolveImageUrl = (relPath?: string | null) => {
+    if (!relPath) return null;
+    if (relPath.startsWith("http://") || relPath.startsWith("https://")) return relPath;
+    return `${backendOrigin}${relPath.startsWith("/") ? "" : "/"}${relPath}`;
+  };
 
   const {
     user,
@@ -109,11 +120,31 @@ export default function CustomerFeatureScreen() {
             </View>
             <Text style={styles.walletAmount}>₹{walletBalance.toFixed(2)}</Text>
             {activeSub ? (
-              <Text style={styles.walletSubText}>
-                Daily Plan: {activeSub.productName} × {activeSub.dailyQty}{" "}
-                pouches/day (₹
-                {(activeSub.customerPrice * activeSub.dailyQty).toFixed(2)}/day)
-              </Text>
+              <View style={styles.heroPlanRow}>
+                {resolveImageUrl(activeSub.productImageUrl) ? (
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => {
+                      const uri = resolveImageUrl(activeSub.productImageUrl);
+                      if (uri) setZoomImage({ uri, title: activeSub.productName });
+                    }}
+                    style={styles.heroProdImgBox}
+                  >
+                    <Image
+                      source={{ uri: resolveImageUrl(activeSub.productImageUrl)! }}
+                      style={styles.prodImgFull}
+                      resizeMode="contain"
+                    />
+                  </TouchableOpacity>
+                ) : null}
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.walletSubText}>
+                    Daily Plan: {activeSub.productName} × {activeSub.dailyQty}{" "}
+                    pouches/day (₹
+                    {(activeSub.customerPrice * activeSub.dailyQty).toFixed(2)}/day)
+                  </Text>
+                </View>
+              </View>
             ) : (
               <Text style={styles.walletSubText}>
                 Contact Amul Admin or your DSE to activate a daily milk pouch
@@ -280,11 +311,31 @@ export default function CustomerFeatureScreen() {
                   No daily milk deliveries recorded yet.
                 </Text>
               ) : (
-                deliveries.map((d) => (
+                deliveries.map((d) => {
+                  const delImgUri = resolveImageUrl(d.productImageUrl);
+                  return (
                   <View
                     key={d.id}
                     style={[styles.rowItem, { borderBottomColor: borderCol }]}
                   >
+                    {delImgUri ? (
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        onPress={() =>
+                          setZoomImage({ uri: delImgUri, title: d.productName })
+                        }
+                        style={[
+                          styles.deliveryProdImgBox,
+                          { borderColor: borderCol },
+                        ]}
+                      >
+                        <Image
+                          source={{ uri: delImgUri }}
+                          style={styles.prodImgFull}
+                          resizeMode="contain"
+                        />
+                      </TouchableOpacity>
+                    ) : null}
                     <View style={{ flex: 1 }}>
                       <Text
                         style={{
@@ -329,7 +380,8 @@ export default function CustomerFeatureScreen() {
                       </Text>
                     </View>
                   </View>
-                ))
+                  );
+                })
               )}
             </View>
           )}
@@ -487,6 +539,13 @@ export default function CustomerFeatureScreen() {
           )}
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <ProductImageZoomModal
+        visible={Boolean(zoomImage)}
+        imageUri={zoomImage?.uri || null}
+        title={zoomImage?.title}
+        onClose={() => setZoomImage(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -533,6 +592,34 @@ const styles = StyleSheet.create({
     fontSize: 30,
     fontWeight: "900",
     marginTop: 6,
+  },
+  heroPlanRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginTop: 10,
+  },
+  heroProdImgBox: {
+    width: 108,
+    height: 108,
+    borderRadius: 16,
+    backgroundColor: "#FFFFFF",
+    padding: 6,
+    overflow: "hidden",
+  },
+  deliveryProdImgBox: {
+    width: 88,
+    height: 88,
+    borderRadius: 14,
+    borderWidth: 1,
+    backgroundColor: "#FFFFFF",
+    padding: 4,
+    marginRight: 12,
+    overflow: "hidden",
+  },
+  prodImgFull: {
+    width: "100%",
+    height: "100%",
   },
   walletSubText: {
     color: "#E0E7FF",

@@ -12,6 +12,7 @@ import { OverdueRetailersTable } from './components/OverdueRetailersTable';
 import { DsePerformanceTable } from './components/DsePerformanceTable';
 import { RecentLedgerTable } from './components/RecentLedgerTable';
 import { TaxReportExportCard } from './components/TaxReportExportCard';
+import { ProfitLossComparisonCard } from './components/ProfitLossComparisonCard';
 import { formatInr } from '@/lib/export-utils';
 
 export default function OverviewFeature() {
@@ -57,6 +58,9 @@ export default function OverviewFeature() {
 
       {/* GST / Tax Filing CSV Export Panel */}
       <TaxReportExportCard />
+
+      {/* Purchase Price vs Sales Income (Profit / Loss) Comparison */}
+      <ProfitLossComparisonCard />
 
       {actionMessage && (
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between">

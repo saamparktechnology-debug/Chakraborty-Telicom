@@ -717,7 +717,7 @@ export class AnalyticsService {
     ];
 
     const escapeCell = (val: string | number | null | undefined) =>
-      `"${String(val ?? "").replace(/"/g, """")}"`;
+      `"${String(val ?? "").replace(/"/g, '""')}"`;
 
     const lines = [headers.map(escapeCell).join(",")];
 
@@ -755,6 +755,310 @@ export class AnalyticsService {
 
     return "\uFEFF" + lines.join("\r\n");
   }
+
+  async getProfitLossReport(filters: {
+    from?: string;
+    to?: string;
+    channel?: "ALL" | "B2B" | "B2C";
+  }) {
+    const channel = filters.channel || "ALL";
+    const now = new Date();
+    const defaultFrom = new Date(now.getTime() - 29 * 86400000)
+      .toISOString()
+      .slice(0, 10);
+    const defaultTo = now.toISOString().slice(0, 10);
+
+    const fromStr = filters.from || defaultFrom;
+    const toStr = filters.to || defaultTo;
+    const fromDate = new Date(`${fromStr}T00:00:00.000Z`);
+    const toDate = new Date(`${toStr}T23:59:59.999Z`);
+
+    const [b2bOrders, b2cDeliveries] = await Promise.all([
+      channel === "B2C"
+        ? Promise.resolve([])
+        : prisma.retailerOrder.findMany({
+            where: {
+              status: OrderStatus.DELIVERED,
+              deliveryDate: { gte: fromDate, lte: toDate },
+            },
+            include: {
+              items: {
+                include: {
+                  product: true,
+                },
+              },
+            },
+          }),
+      channel === "B2B"
+        ? Promise.resolve([])
+        : prisma.customerDailyDelivery.findMany({
+            where: {
+              deliveryDate: { gte: fromDate, lte: toDate },
+            },
+            include: {
+              product: true,
+            },
+          }),
+    ]);
+
+    type ProductAgg = {
+      productId: string;
+      skuCode: string;
+      productName: string;
+      category: string;
+      unitType: string;
+      currentPurchasePricePaise: bigint;
+      b2bUnits: number;
+      b2cUnits: number;
+      totalUnits: number;
+      grossSalesPaise: bigint;
+      gstPaise: bigint;
+      netRevenuePaise: bigint;
+      purchaseCostPaise: bigint;
+    };
+
+    const productMap = new Map<string, ProductAgg>();
+    const dailyMap = new Map<
+      string,
+      {
+        date: string;
+        grossSalesPaise: bigint;
+        purchaseCostPaise: bigint;
+        gstPaise: bigint;
+      }
+    >();
+
+    const getOrCreateProduct = (prod: {
+      id: string;
+      skuCode: string;
+      name: string;
+      category: string;
+      unitType: string;
+      purchasePrice: { toString(): string };
+    }): ProductAgg => {
+      let entry = productMap.get(prod.id);
+      if (!entry) {
+        entry = {
+          productId: prod.id,
+          skuCode: prod.skuCode,
+          productName: prod.name,
+          category: prod.category,
+          unitType: prod.unitType,
+          currentPurchasePricePaise: Money.toPaise(
+            prod.purchasePrice.toString(),
+          ),
+          b2bUnits: 0,
+          b2cUnits: 0,
+          totalUnits: 0,
+          grossSalesPaise: 0n,
+          gstPaise: 0n,
+          netRevenuePaise: 0n,
+          purchaseCostPaise: 0n,
+        };
+        productMap.set(prod.id, entry);
+      }
+      return entry;
+    };
+
+    const addDaily = (
+      dateKey: string,
+      grossSalesPaise: bigint,
+      purchaseCostPaise: bigint,
+      gstPaise: bigint,
+    ) => {
+      const existing = dailyMap.get(dateKey) || {
+        date: dateKey,
+        grossSalesPaise: 0n,
+        purchaseCostPaise: 0n,
+        gstPaise: 0n,
+      };
+      existing.grossSalesPaise += grossSalesPaise;
+      existing.purchaseCostPaise += purchaseCostPaise;
+      existing.gstPaise += gstPaise;
+      dailyMap.set(dateKey, existing);
+    };
+
+    let b2bGrossPaise = 0n;
+    let b2bCostPaise = 0n;
+    let b2bGstPaise = 0n;
+    let b2cGrossPaise = 0n;
+    let b2cCostPaise = 0n;
+    let b2cGstPaise = 0n;
+
+    for (const order of b2bOrders) {
+      const dateKey = order.deliveryDate.toISOString().slice(0, 10);
+      for (const item of order.items) {
+        const qty = item.deliveredQty;
+        if (qty <= 0) continue;
+
+        const agg = getOrCreateProduct(item.product);
+        const snapPurchasePaise = Money.toPaise(item.purchasePrice.toString());
+        const unitCostPaise =
+          snapPurchasePaise > 0n
+            ? snapPurchasePaise
+            : agg.currentPurchasePricePaise;
+
+        const lineGrossPaise = Money.toPaise(item.lineTotal.toString());
+        const lineGstPaise = order.isGstBill
+          ? Money.toPaise(item.gstAmount.toString())
+          : 0n;
+        const lineNetPaise = lineGrossPaise - lineGstPaise;
+        const lineCostPaise = unitCostPaise * BigInt(qty);
+
+        agg.b2bUnits += qty;
+        agg.totalUnits += qty;
+        agg.grossSalesPaise += lineGrossPaise;
+        agg.gstPaise += lineGstPaise;
+        agg.netRevenuePaise += lineNetPaise;
+        agg.purchaseCostPaise += lineCostPaise;
+
+        b2bGrossPaise += lineGrossPaise;
+        b2bCostPaise += lineCostPaise;
+        b2bGstPaise += lineGstPaise;
+
+        addDaily(dateKey, lineGrossPaise, lineCostPaise, lineGstPaise);
+      }
+    }
+
+    for (const del of b2cDeliveries) {
+      const qty = del.deliveredQty;
+      if (qty <= 0) continue;
+
+      const dateKey = del.deliveryDate.toISOString().slice(0, 10);
+      const agg = getOrCreateProduct(del.product);
+      const snapPurchasePaise = Money.toPaise(del.purchasePrice.toString());
+      const unitCostPaise =
+        snapPurchasePaise > 0n
+          ? snapPurchasePaise
+          : agg.currentPurchasePricePaise;
+
+      const lineGrossPaise = Money.toPaise(del.deductedAmount.toString());
+      const lineGstPaise = del.isGstBill
+        ? Money.toPaise(del.gstAmount.toString())
+        : 0n;
+      const lineNetPaise = lineGrossPaise - lineGstPaise;
+      const lineCostPaise = unitCostPaise * BigInt(qty);
+
+      agg.b2cUnits += qty;
+      agg.totalUnits += qty;
+      agg.grossSalesPaise += lineGrossPaise;
+      agg.gstPaise += lineGstPaise;
+      agg.netRevenuePaise += lineNetPaise;
+      agg.purchaseCostPaise += lineCostPaise;
+
+      b2cGrossPaise += lineGrossPaise;
+      b2cCostPaise += lineCostPaise;
+      b2cGstPaise += lineGstPaise;
+
+      addDaily(dateKey, lineGrossPaise, lineCostPaise, lineGstPaise);
+    }
+
+    const totalGrossSalesPaise = b2bGrossPaise + b2cGrossPaise;
+    const totalGstPaise = b2bGstPaise + b2cGstPaise;
+    const totalNetRevenuePaise = totalGrossSalesPaise - totalGstPaise;
+    const totalPurchaseCostPaise = b2bCostPaise + b2cCostPaise;
+    const grossProfitLossPaise = totalGrossSalesPaise - totalPurchaseCostPaise;
+    const netProfitLossAfterGstPaise =
+      totalNetRevenuePaise - totalPurchaseCostPaise;
+
+    const marginPercent =
+      totalGrossSalesPaise > 0n
+        ? Number((grossProfitLossPaise * 10000n) / totalGrossSalesPaise) / 100
+        : 0;
+
+    const productBreakdown = Array.from(productMap.values())
+      .map((p) => {
+        const profitLossPaise = p.grossSalesPaise - p.purchaseCostPaise;
+        const avgSellPaise =
+          p.totalUnits > 0 ? p.grossSalesPaise / BigInt(p.totalUnits) : 0n;
+        const avgCostPaise =
+          p.totalUnits > 0 ? p.purchaseCostPaise / BigInt(p.totalUnits) : 0n;
+        const prodMargin =
+          p.grossSalesPaise > 0n
+            ? Number((profitLossPaise * 10000n) / p.grossSalesPaise) / 100
+            : 0;
+
+        return {
+          productId: p.productId,
+          skuCode: p.skuCode,
+          productName: p.productName,
+          category: p.category,
+          unitType: p.unitType,
+          b2bUnits: p.b2bUnits,
+          b2cUnits: p.b2cUnits,
+          totalUnits: p.totalUnits,
+          avgPurchasePrice: Money.toDecimalString(avgCostPaise),
+          avgSellingPrice: Money.toDecimalString(avgSellPaise),
+          totalPurchaseCost: Money.toDecimalString(p.purchaseCostPaise),
+          grossSalesRevenue: Money.toDecimalString(p.grossSalesPaise),
+          gstCollected: Money.toDecimalString(p.gstPaise),
+          netRevenueExGst: Money.toDecimalString(p.netRevenuePaise),
+          profitLoss: Money.toDecimalString(profitLossPaise),
+          marginPercent: prodMargin,
+          status:
+            profitLossPaise > 0n
+              ? "PROFIT"
+              : profitLossPaise < 0n
+                ? "LOSS"
+                : "BREAKEVEN",
+        };
+      })
+      .sort(
+        (a, b) => Number(b.grossSalesRevenue) - Number(a.grossSalesRevenue),
+      );
+
+    const dailyComparison = Array.from(dailyMap.values())
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((d) => {
+        const plPaise = d.grossSalesPaise - d.purchaseCostPaise;
+        return {
+          date: d.date,
+          grossSales: Number(Money.toDecimalString(d.grossSalesPaise)),
+          purchaseCost: Number(Money.toDecimalString(d.purchaseCostPaise)),
+          gstCollected: Number(Money.toDecimalString(d.gstPaise)),
+          profitLoss: Number(Money.toDecimalString(plPaise)),
+        };
+      });
+
+    const lossMakingSkuCount = productBreakdown.filter(
+      (p) => p.status === "LOSS",
+    ).length;
+
+    return {
+      filters: {
+        from: fromStr,
+        to: toStr,
+        channel,
+      },
+      summary: {
+        grossSalesRevenue: Money.toDecimalString(totalGrossSalesPaise),
+        totalGstCollected: Money.toDecimalString(totalGstPaise),
+        netRevenueExGst: Money.toDecimalString(totalNetRevenuePaise),
+        totalPurchaseCost: Money.toDecimalString(totalPurchaseCostPaise),
+        grossProfitLoss: Money.toDecimalString(grossProfitLossPaise),
+        netProfitLossAfterGst: Money.toDecimalString(
+          netProfitLossAfterGstPaise,
+        ),
+        marginPercent,
+        overallStatus:
+          grossProfitLossPaise > 0n
+            ? "PROFIT"
+            : grossProfitLossPaise < 0n
+              ? "LOSS"
+              : "BREAKEVEN",
+        lossMakingSkuCount,
+        b2bSales: Money.toDecimalString(b2bGrossPaise),
+        b2bCost: Money.toDecimalString(b2bCostPaise),
+        b2bProfitLoss: Money.toDecimalString(b2bGrossPaise - b2bCostPaise),
+        b2cSales: Money.toDecimalString(b2cGrossPaise),
+        b2cCost: Money.toDecimalString(b2cCostPaise),
+        b2cProfitLoss: Money.toDecimalString(b2cGrossPaise - b2cCostPaise),
+      },
+      productBreakdown,
+      dailyComparison,
+    };
+  }
+
 }
 
 export const analyticsService = new AnalyticsService();

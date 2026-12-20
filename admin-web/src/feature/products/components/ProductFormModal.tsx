@@ -27,6 +27,7 @@ export function ProductFormModal({
   const [category, setCategory] = useState("Milk");
   const [unitType, setUnitType] = useState<ProductUnitType>("Pouch");
   const [unitsPerCrate, setUnitsPerCrate] = useState(24);
+  const [purchasePrice, setPurchasePrice] = useState("29.00");
   const [retailerPrice, setRetailerPrice] = useState("31.50");
   const [customerPrice, setCustomerPrice] = useState("33.00");
   const [gstPercentage, setGstPercentage] = useState<number>(0);
@@ -45,21 +46,23 @@ export function ProductFormModal({
       setCategory(editingProduct.category);
       setUnitType(editingProduct.unitType);
       setUnitsPerCrate(editingProduct.unitsPerCrate);
+      setPurchasePrice(editingProduct.purchasePrice ?? "0.00");
       setRetailerPrice(editingProduct.retailerPrice);
       setCustomerPrice(editingProduct.customerPrice);
       setGstPercentage(Number(editingProduct.gstPercentage ?? 0));
       setGodownStockQty(Number(editingProduct.godownStockQty ?? 0));
       setIsAvailable(editingProduct.isAvailable);
     } else {
-      setSkuCode("AMUL-LASSI-200");
-      setName("Amul Rose Lassi 200ml");
-      setCategory("Beverage");
+      setSkuCode("");
+      setName("");
+      setCategory("Milk");
       setUnitType("Pouch");
-      setUnitsPerCrate(30);
-      setRetailerPrice("18.50");
-      setCustomerPrice("20.00");
-      setGstPercentage(5);
-      setGodownStockQty(300);
+      setUnitsPerCrate(24);
+      setPurchasePrice("");
+      setRetailerPrice("");
+      setCustomerPrice("");
+      setGstPercentage(0);
+      setGodownStockQty(0);
       setIsAvailable(true);
     }
     setFrontImageFile(null);
@@ -70,7 +73,17 @@ export function ProductFormModal({
 
   if (!isOpen) return null;
 
-  const enteredRetNum = parseFloat(retailerPrice || "0");
+  const purchaseNum = parseFloat(purchasePrice || "0") || 0;
+  const enteredRetNum = parseFloat(retailerPrice || "0") || 0;
+  const enteredCustNum = parseFloat(customerPrice || "0") || 0;
+
+  const b2bMargin = enteredRetNum - purchaseNum;
+  const b2bMarginPct =
+    enteredRetNum > 0 ? (b2bMargin / enteredRetNum) * 100 : 0;
+  const b2cMargin = enteredCustNum - purchaseNum;
+  const b2cMarginPct =
+    enteredCustNum > 0 ? (b2cMargin / enteredCustNum) * 100 : 0;
+
   const taxableRetPreview =
     gstPercentage > 0
       ? (enteredRetNum * 100) / (100 + gstPercentage)
@@ -83,7 +96,7 @@ export function ProductFormModal({
         <div className="flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
-              Product Palette, Multi-Angle Pictures &amp; Inclusive GST
+              Product Palette, Purchase Cost &amp; Inclusive GST
             </span>
             <h3 className="text-lg font-bold text-slate-900 dark:text-white">
               {editingProduct
@@ -109,6 +122,7 @@ export function ProductFormModal({
               category,
               unitType,
               unitsPerCrate,
+              purchasePrice: purchasePrice || "0.00",
               retailerPrice,
               customerPrice,
               gstPercentage,
@@ -128,6 +142,7 @@ export function ProductFormModal({
               <input
                 type="text"
                 required
+                placeholder="e.g. AMUL-GOLD-500"
                 value={skuCode}
                 onChange={(e) => setSkuCode(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono"
@@ -138,6 +153,7 @@ export function ProductFormModal({
               <input
                 type="text"
                 required
+                placeholder="e.g. Amul Gold Milk 500ml"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300"
@@ -189,13 +205,31 @@ export function ProductFormModal({
             </div>
 
             <div>
+              <label className="block font-semibold mb-1 text-amber-700 dark:text-amber-400">
+                Purchase Price / Cost (₹)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                required
+                placeholder="0.00"
+                value={purchasePrice}
+                onChange={(e) => setPurchasePrice(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-amber-300 font-mono font-bold bg-amber-50/40"
+              />
+            </div>
+
+            <div>
               <label className="block font-semibold mb-1">
                 B2B Retailer Price (₹)
               </label>
               <input
                 type="number"
                 step="0.01"
+                min="0"
                 required
+                placeholder="0.00"
                 value={retailerPrice}
                 onChange={(e) => setRetailerPrice(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold"
@@ -209,7 +243,9 @@ export function ProductFormModal({
               <input
                 type="number"
                 step="0.01"
+                min="0"
                 required
+                placeholder="0.00"
                 value={customerPrice}
                 onChange={(e) => setCustomerPrice(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold"
@@ -231,6 +267,44 @@ export function ProductFormModal({
                   </option>
                 ))}
               </select>
+            </div>
+          </div>
+
+          {/* Live Profit / Loss Margin Preview */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+            <div
+              className={`p-3 rounded-xl border ${
+                b2bMargin < 0
+                  ? "bg-rose-50 border-rose-200 text-rose-800"
+                  : "bg-emerald-50 border-emerald-200 text-emerald-800"
+              }`}
+            >
+              <div className="font-bold uppercase text-[10px]">
+                B2B Retailer Unit {b2bMargin < 0 ? "Loss" : "Profit"}
+              </div>
+              <div className="font-mono font-extrabold text-sm mt-0.5">
+                {b2bMargin >= 0 ? "+" : ""}₹{b2bMargin.toFixed(2)} / {unitType}{" "}
+                <span className="text-[11px] font-bold">
+                  ({b2bMarginPct.toFixed(1)}%)
+                </span>
+              </div>
+            </div>
+            <div
+              className={`p-3 rounded-xl border ${
+                b2cMargin < 0
+                  ? "bg-rose-50 border-rose-200 text-rose-800"
+                  : "bg-emerald-50 border-emerald-200 text-emerald-800"
+              }`}
+            >
+              <div className="font-bold uppercase text-[10px]">
+                B2C Customer Unit {b2cMargin < 0 ? "Loss" : "Profit"}
+              </div>
+              <div className="font-mono font-extrabold text-sm mt-0.5">
+                {b2cMargin >= 0 ? "+" : ""}₹{b2cMargin.toFixed(2)} / {unitType}{" "}
+                <span className="text-[11px] font-bold">
+                  ({b2cMarginPct.toFixed(1)}%)
+                </span>
+              </div>
             </div>
           </div>
 

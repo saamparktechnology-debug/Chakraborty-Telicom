@@ -174,6 +174,7 @@ export class RetailerOrdersService {
                 productId: prod.id,
                 indentedQty: item.indentedQty,
                 deliveredQty: 0,
+                purchasePrice: prod.purchasePrice.toString(),
                 unitPrice: prod.retailerPrice.toString(),
                 gstPercentage: prod.gstPercentage.toString(),
                 taxableAmount: "0.00",
@@ -383,6 +384,9 @@ export class RetailerOrdersService {
           where: { orderId: order.id, productId: item.productId },
           data: {
             deliveredQty: item.deliveredQty,
+            purchasePrice: Money.toDecimalString(
+              Money.toPaise(product.purchasePrice.toString()),
+            ),
             unitPrice: Money.toDecimalString(
               Money.toPaise(product.retailerPrice.toString()),
             ),

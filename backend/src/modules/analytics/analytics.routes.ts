@@ -6,6 +6,7 @@ import { validateRequest } from '../../middlewares/validate.middleware';
 import {
   analyticsOverviewQuerySchema,
   analyticsTaxReportQuerySchema,
+  analyticsProfitLossQuerySchema,
 } from './analytics.validation';
 
 const router = Router();
@@ -26,6 +27,14 @@ router.get(
   requireRoles(Role.ADMIN),
   validateRequest({ query: analyticsTaxReportQuerySchema }),
   (req, res, next) => analyticsController.getTaxReport(req, res, next)
+);
+
+// GET /api/analytics/profit-loss (Admin only — Purchase Cost vs Sales Income P&L comparison)
+router.get(
+  '/profit-loss',
+  requireRoles(Role.ADMIN),
+  validateRequest({ query: analyticsProfitLossQuerySchema }),
+  (req, res, next) => analyticsController.getProfitLoss(req, res, next)
 );
 
 export default router;

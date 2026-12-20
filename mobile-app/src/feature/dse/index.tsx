@@ -10,6 +10,7 @@ import {
   RefreshControl,
   Platform,
   Keyboard,
+  Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
@@ -18,6 +19,7 @@ import { useAuthStore } from "../../store/useAuthStore";
 import { useDseWorkspace } from "./hooks/useDseWorkspace";
 import { DseActiveTab, RetailerOrder } from "./types/dse.types";
 import { ThermalReceiptModal } from "./components/ThermalReceiptModal";
+import { ProductImageZoomModal } from "../../components/ProductImageZoomModal";
 
 type BillMode = "SPOT_BILL" | "SETTLE_INDENT" | "COLLECT_DUE" | "INVOICES";
 
@@ -28,7 +30,16 @@ function getTomorrowIso(): string {
 
 export default function DseFeatureScreen() {
   const theme = useAuthStore((s) => s.theme);
+  const apiBaseUrl = useAuthStore((s) => s.apiBaseUrl);
   const isDark = theme === "dark";
+  const [zoomImage, setZoomImage] = useState<{ uri: string; title: string } | null>(null);
+
+  const backendOrigin = apiBaseUrl.replace(/\/api\/?$/, "");
+  const resolveImageUrl = (relPath?: string | null) => {
+    if (!relPath) return null;
+    if (relPath.startsWith("http://") || relPath.startsWith("https://")) return relPath;
+    return `${backendOrigin}${relPath.startsWith("/") ? "" : "/"}${relPath}`;
+  };
 
   const {
     activeTab,
@@ -38,6 +49,7 @@ export default function DseFeatureScreen() {
     retailers,
     customers,
     orders,
+    eodCash,
     loading,
     submitting,
     error,
@@ -389,6 +401,36 @@ export default function DseFeatureScreen() {
   const borderCol = isDark ? "#334155" : "#E2E8F0";
   const inputBg = isDark ? "#0F172A" : "#F8FAFC";
 
+  const renderProductThumb = (imgPath: string | null | undefined, name: string, category: string) => {
+    const uri = resolveImageUrl(imgPath);
+    return (
+      <TouchableOpacity
+        activeOpacity={0.85}
+        disabled={!uri}
+        onPress={() => uri && setZoomImage({ uri, title: name })}
+        style={[
+          styles.dseProdImgBox,
+          {
+            backgroundColor: isDark ? "#0F172A" : "#FFFFFF",
+            borderColor: borderCol,
+          },
+        ]}
+      >
+        {uri ? (
+          <Image
+            source={{ uri }}
+            style={styles.dseProdImg}
+            resizeMode="contain"
+          />
+        ) : (
+          <Text style={{ fontSize: 10, fontWeight: "900", color: "#4F46E5" }}>
+            {category.slice(0, 4).toUpperCase()}
+          </Text>
+        )}
+      </TouchableOpacity>
+    );
+  };
+
   const TABS: Array<{ key: DseActiveTab; label: string }> = [
     { key: "BILLING", label: "⚡ Instant Bill & Due" },
     { key: "DROPS", label: "🥛 B2C Milk Drop" },
@@ -656,6 +698,7 @@ export default function DseFeatureScreen() {
                         { borderBottomColor: borderCol },
                       ]}
                     >
+                      {renderProductThumb(p.imageFrontUrl || p.imageUrl, p.name, p.category)}
                       <View style={{ flex: 1, paddingRight: 8 }}>
                         <Text style={[styles.prodName, { color: textPrimary }]}>
                           {p.name}
@@ -1135,6 +1178,7 @@ export default function DseFeatureScreen() {
                             { borderBottomColor: borderCol },
                           ]}
                         >
+                          {renderProductThumb(p.imageFrontUrl || p.imageUrl, p.name, p.category)}
                           <View style={{ flex: 1, paddingRight: 8 }}>
                             <Text
                               style={[styles.prodName, { color: textPrimary }]}
@@ -1788,7 +1832,8 @@ export default function DseFeatureScreen() {
                 key={p.id}
                 style={[styles.productRow, { borderBottomColor: borderCol }]}
               >
-                <View style={{ flex: 1 }}>
+                {renderProductThumb(p.imageFrontUrl || p.imageUrl, p.name, p.category)}
+                <View style={{ flex: 1, paddingRight: 8 }}>
                   <Text style={[styles.prodName, { color: textPrimary }]}>
                     {p.name}
                   </Text>
@@ -1860,8 +1905,85 @@ export default function DseFeatureScreen() {
           </View>
         )}
 
-        {/* TAB 4: LIVE DSE VEHICLE STOCK SUMMARY */}
+        {/* TAB 4: LIVE DSE VEHICLE STOCK & EOD MONEY HANDOVER SUMMARY */}
         {activeTab === "BEAT" && (
+          <>
+          {eodCash && (
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: cardBg,
+                  borderColor: borderCol,
+                  marginBottom: 14,
+                },
+              ]}
+            >
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                <Text style={[styles.sectionLabel, { color: textPrimary, marginBottom: 0 }]}>
+                  💵 Today&apos;s EOD Money Handover ({eodCash.date})
+                </Text>
+                <View
+                  style={{
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    borderRadius: 8,
+                    backgroundColor:
+                      eodCash.status === "SETTLED"
+                        ? "#ECFDF5"
+                        : eodCash.status === "PENDING" || eodCash.status === "PARTIAL"
+                          ? "#FEF2F2"
+                          : "#F1F5F9",
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 10,
+                      fontWeight: "900",
+                      color:
+                        eodCash.status === "SETTLED"
+                          ? "#047857"
+                          : eodCash.status === "PENDING" || eodCash.status === "PARTIAL"
+                            ? "#B91C1C"
+                            : "#475569",
+                    }}
+                  >
+                    {eodCash.status}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.eodCashGrid}>
+                <View style={[styles.eodCashBox, { backgroundColor: inputBg, borderColor: borderCol }]}>
+                  <Text style={{ fontSize: 10.5, fontWeight: "700", color: textSecondary }}>Collected Today</Text>
+                  <Text style={{ fontSize: 15, fontWeight: "900", color: textPrimary, marginTop: 2 }}>
+                    ₹{eodCash.collectedTotal.toFixed(2)}
+                  </Text>
+                  <Text style={{ fontSize: 10, color: textSecondary, marginTop: 2 }}>
+                    Cash ₹{eodCash.collectedCash.toFixed(0)} • UPI ₹{eodCash.collectedUpi.toFixed(0)}
+                  </Text>
+                </View>
+                <View style={[styles.eodCashBox, { backgroundColor: "#ECFDF5", borderColor: "#A7F3D0" }]}>
+                  <Text style={{ fontSize: 10.5, fontWeight: "700", color: "#047857" }}>Given to Admin</Text>
+                  <Text style={{ fontSize: 15, fontWeight: "900", color: "#047857", marginTop: 2 }}>
+                    ₹{eodCash.handedOverTotal.toFixed(2)}
+                  </Text>
+                  <Text style={{ fontSize: 10, color: "#047857", marginTop: 2 }}>
+                    Cash ₹{eodCash.handedOverCash.toFixed(0)} • UPI ₹{eodCash.handedOverUpi.toFixed(0)}
+                  </Text>
+                </View>
+              </View>
+              <Text
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: "900",
+                  color: eodCash.pendingTotal > 0 ? "#E11D48" : "#059669",
+                  marginTop: 8,
+                }}
+              >
+                Pending to Hand Over: ₹{eodCash.pendingTotal.toFixed(2)} (Cash ₹{eodCash.pendingCash.toFixed(2)} | UPI ₹{eodCash.pendingUpi.toFixed(2)})
+              </Text>
+            </View>
+          )}
           <View
             style={[
               styles.card,
@@ -1885,7 +2007,8 @@ export default function DseFeatureScreen() {
                   key={p.id}
                   style={[styles.productRow, { borderBottomColor: borderCol }]}
                 >
-                  <View>
+                  {renderProductThumb(p.imageFrontUrl || p.imageUrl, p.name, p.category)}
+                  <View style={{ flex: 1, paddingRight: 8 }}>
                     <Text style={[styles.prodName, { color: textPrimary }]}>
                       {p.name}
                     </Text>
@@ -1912,6 +2035,7 @@ export default function DseFeatureScreen() {
               );
             })}
           </View>
+          </>
         )}
 
         {/* TAB 5: ONBOARD RETAILER OR CUSTOMER */}
@@ -2213,6 +2337,13 @@ export default function DseFeatureScreen() {
       </KeyboardAwareScrollView>
 
       {/* Post-Invoice & On-Demand Thermal Billing Print Modal */}
+      <ProductImageZoomModal
+        visible={Boolean(zoomImage)}
+        imageUri={zoomImage?.uri || null}
+        title={zoomImage?.title}
+        onClose={() => setZoomImage(null)}
+      />
+
       <ThermalReceiptModal
         order={receiptOrder}
         isDark={isDark}
@@ -2306,6 +2437,32 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingVertical: 12,
     borderBottomWidth: 1,
+  },
+  dseProdImgBox: {
+    width: 84,
+    height: 84,
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 4,
+    marginRight: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  dseProdImg: {
+    width: "100%",
+    height: "100%",
+  },
+  eodCashGrid: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 4,
+  },
+  eodCashBox: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 10,
   },
   prodName: {
     fontSize: 14,

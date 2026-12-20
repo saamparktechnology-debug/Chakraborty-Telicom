@@ -7,6 +7,8 @@ import {
   amulInwardStockBodySchema,
   allocateToDseBodySchema,
   returnFromDseBodySchema,
+  eodCashQuerySchema,
+  recordDseCashHandoverBodySchema,
 } from "./stock.validation";
 
 const router = Router();
@@ -40,6 +42,22 @@ router.post(
   requireRoles(Role.ADMIN),
   validateRequest({ body: returnFromDseBodySchema }),
   (req, res, next) => stockController.returnFromDse(req, res, next),
+);
+
+// GET /api/stock/eod-cash (Admin sees all DSEs' EOD cash/UPI settlement; DSE sees own)
+router.get(
+  "/eod-cash",
+  requireRoles(Role.ADMIN, Role.DSE),
+  validateRequest({ query: eodCashQuerySchema }),
+  (req, res, next) => stockController.getEodCashSummary(req, res, next),
+);
+
+// POST /api/stock/eod-cash (Admin records EOD Cash/UPI money received from DSE)
+router.post(
+  "/eod-cash",
+  requireRoles(Role.ADMIN),
+  validateRequest({ body: recordDseCashHandoverBodySchema }),
+  (req, res, next) => stockController.recordDseCashHandover(req, res, next),
 );
 
 export default router;

@@ -7,6 +7,7 @@ import {
   CustomerParty,
   RetailerOrder,
   DseVehicleStockRow,
+  DseEodCashSummary,
   CreateIndentInput,
   InstantBillInput,
   SpotBillInput,
@@ -25,6 +26,7 @@ export function useDseWorkspace() {
   const [retailers, setRetailers] = useState<RetailerParty[]>([]);
   const [customers, setCustomers] = useState<CustomerParty[]>([]);
   const [orders, setOrders] = useState<RetailerOrder[]>([]);
+  const [eodCash, setEodCash] = useState<DseEodCashSummary | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -35,19 +37,21 @@ export function useDseWorkspace() {
     setLoading(true);
     setError(null);
     try {
-      const [prodList, stockMap, retList, custList, ordList] =
+      const [prodList, stockMap, retList, custList, ordList, eodSummary] =
         await Promise.all([
           dseService.listProducts(),
           dseService.getMyVehicleStock(),
           dseService.listRetailers(),
           dseService.listCustomers(),
           dseService.listOrders(),
+          dseService.getMyEodCashSummary(),
         ]);
       setProducts(prodList);
       setVehicleStockMap(stockMap);
       setRetailers(retList);
       setCustomers(custList);
       setOrders(ordList);
+      setEodCash(eodSummary);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -209,6 +213,7 @@ export function useDseWorkspace() {
     retailers,
     customers,
     orders,
+    eodCash,
     loading,
     submitting,
     error,

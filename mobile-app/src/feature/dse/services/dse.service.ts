@@ -6,6 +6,7 @@ import {
   CustomerParty,
   RetailerOrder,
   DseVehicleStockRow,
+  DseEodCashSummary,
   CreateIndentInput,
   InstantBillInput,
   SpotBillInput,
@@ -126,6 +127,33 @@ export const dseService = {
       return map;
     } catch {
       return {};
+    }
+  },
+
+  async getMyEodCashSummary(): Promise<DseEodCashSummary | null> {
+    try {
+      const res = await apiClient.get(DSE_ENDPOINTS.EOD_CASH);
+      const data = res.data?.data ?? res.data;
+      const list = Array.isArray(data?.dseSettlements)
+        ? data.dseSettlements
+        : [];
+      const row = list[0];
+      if (!row) return null;
+      return {
+        date: String(data?.date || new Date().toISOString().slice(0, 10)),
+        collectedCash: toNum(row.collectedCash, 0),
+        collectedUpi: toNum(row.collectedUpi, 0),
+        collectedTotal: toNum(row.collectedTotal, 0),
+        handedOverCash: toNum(row.handedOverCash, 0),
+        handedOverUpi: toNum(row.handedOverUpi, 0),
+        handedOverTotal: toNum(row.handedOverTotal, 0),
+        pendingCash: toNum(row.pendingCash, 0),
+        pendingUpi: toNum(row.pendingUpi, 0),
+        pendingTotal: toNum(row.pendingTotal, 0),
+        status: row.status || "NO_COLLECTION",
+      };
+    } catch {
+      return null;
     }
   },
 

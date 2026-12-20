@@ -6,6 +6,7 @@ import { DseScorecardGrid } from "./components/DseScorecardGrid";
 import { DseReconciliationTable } from "./components/DseReconciliationTable";
 import { CreateDseModal } from "./components/CreateDseModal";
 import { StockManagementPanel } from "./components/StockManagementPanel";
+import { DseEodCashHandoverPanel } from "./components/DseEodCashHandoverPanel";
 import {
   ResetPasswordModal,
   ResetPasswordTarget,
@@ -69,6 +70,9 @@ export function DseManagementFeature() {
 
       {/* Live Amul Godown Stock, DSE Vehicle Allocation & End-of-Day Return Panel */}
       <StockManagementPanel />
+
+      {/* End-of-Day DSE Cash & UPI Money Handover to Admin */}
+      <DseEodCashHandoverPanel />
 
       {loading ? (
         <div className="p-6 rounded-2xl bg-white border border-slate-200 text-xs font-semibold text-slate-500">

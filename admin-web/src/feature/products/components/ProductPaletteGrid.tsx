@@ -123,10 +123,18 @@ export function ProductPaletteGrid({
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-xs">
+            <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-xs">
+              <div>
+                <div className="text-[10px] text-amber-700 uppercase font-semibold">
+                  Purchase Cost
+                </div>
+                <div className="font-mono font-bold text-sm text-amber-800">
+                  {formatInr(p.purchasePrice || "0")}
+                </div>
+              </div>
               <div>
                 <div className="text-[10px] text-slate-500 uppercase">
-                  B2B Retailer Price
+                  B2B Price
                 </div>
                 <div className="font-mono font-bold text-sm">
                   {formatInr(p.retailerPrice)}
@@ -134,7 +142,7 @@ export function ProductPaletteGrid({
               </div>
               <div>
                 <div className="text-[10px] text-slate-500 uppercase">
-                  B2C Customer MRP
+                  B2C MRP
                 </div>
                 <div className="font-mono font-bold text-sm text-indigo-600">
                   {formatInr(p.customerPrice)}

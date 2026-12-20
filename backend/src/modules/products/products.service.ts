@@ -18,6 +18,7 @@ export class ProductsService {
     category: string;
     unitType: ProductUnitType;
     unitsPerCrate: number;
+    purchasePrice?: { toString(): string } | null;
     retailerPrice: { toString(): string };
     customerPrice: { toString(): string };
     gstPercentage?: { toString(): string } | null;
@@ -44,6 +45,7 @@ export class ProductsService {
       category: p.category,
       unitType: p.unitType,
       unitsPerCrate: p.unitsPerCrate,
+      purchasePrice: p.purchasePrice ? p.purchasePrice.toString() : "0.00",
       retailerPrice: p.retailerPrice.toString(),
       customerPrice: p.customerPrice.toString(),
       gstPercentage: p.gstPercentage ? Number(p.gstPercentage.toString()) : 0,
@@ -72,6 +74,7 @@ export class ProductsService {
       category: string;
       unitType: ProductUnitType;
       unitsPerCrate: number;
+      purchasePrice?: string | number;
       retailerPrice: string | number;
       customerPrice: string | number;
       gstPercentage?: number;
@@ -91,6 +94,9 @@ export class ProductsService {
       );
     }
 
+    const purchasePriceStr = Money.toDecimalString(
+      Money.toPaise(input.purchasePrice ?? 0),
+    );
     const retailerPriceStr = Money.toDecimalString(
       Money.toPaise(input.retailerPrice),
     );
@@ -106,6 +112,7 @@ export class ProductsService {
         category: input.category.trim(),
         unitType: input.unitType,
         unitsPerCrate: Number(input.unitsPerCrate || 24),
+        purchasePrice: purchasePriceStr,
         retailerPrice: retailerPriceStr,
         customerPrice: customerPriceStr,
         gstPercentage: gstPct.toFixed(2),
@@ -130,6 +137,7 @@ export class ProductsService {
       category: string;
       unitType: ProductUnitType;
       unitsPerCrate: number;
+      purchasePrice: string | number;
       retailerPrice: string | number;
       customerPrice: string | number;
       gstPercentage: number;
@@ -152,6 +160,11 @@ export class ProductsService {
     if (input.unitType !== undefined) data.unitType = input.unitType;
     if (input.unitsPerCrate !== undefined)
       data.unitsPerCrate = Number(input.unitsPerCrate);
+    if (input.purchasePrice !== undefined) {
+      data.purchasePrice = Money.toDecimalString(
+        Money.toPaise(input.purchasePrice),
+      );
+    }
     if (input.retailerPrice !== undefined) {
       data.retailerPrice = Money.toDecimalString(
         Money.toPaise(input.retailerPrice),

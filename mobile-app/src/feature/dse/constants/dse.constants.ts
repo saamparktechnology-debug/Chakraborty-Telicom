@@ -11,4 +11,5 @@ export const DSE_ENDPOINTS = {
   CONFIRM_CUSTOMER_DELIVERY: "/customers/deliveries/confirm",
   ONBOARD_USER: "/users/onboard",
   STOCK_OVERVIEW: "/stock/overview",
+  EOD_CASH: "/stock/eod-cash",
 } as const;

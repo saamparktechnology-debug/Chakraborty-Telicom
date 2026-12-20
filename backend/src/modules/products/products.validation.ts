@@ -11,6 +11,7 @@ export const createProductBodySchema = z.object({
   category: z.string().trim().min(2).max(64),
   unitType: z.nativeEnum(ProductUnitType).default(ProductUnitType.Pouch),
   unitsPerCrate: z.coerce.number().int().min(1).max(1000).default(24),
+  purchasePrice: z.union([z.string(), z.number()]).optional().default(0),
   retailerPrice: z.union([z.string(), z.number()]),
   customerPrice: z.union([z.string(), z.number()]),
   gstPercentage: z.coerce.number().min(0).max(28).default(0),

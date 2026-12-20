@@ -9,6 +9,8 @@ function buildProductFormData(payload: Partial<SaveProductPayload>): FormData {
   if (payload.unitType !== undefined) fd.append("unitType", payload.unitType);
   if (payload.unitsPerCrate !== undefined)
     fd.append("unitsPerCrate", String(payload.unitsPerCrate));
+  if (payload.purchasePrice !== undefined)
+    fd.append("purchasePrice", String(payload.purchasePrice));
   if (payload.retailerPrice !== undefined)
     fd.append("retailerPrice", String(payload.retailerPrice));
   if (payload.customerPrice !== undefined)

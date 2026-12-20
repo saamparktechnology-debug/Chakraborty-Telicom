@@ -158,6 +158,7 @@ export function ProductsFeature() {
                   <th className="py-2.5 px-3">4-Side Product Pictures</th>
                   <th className="py-2.5 px-3">SKU &amp; Product Name</th>
                   <th className="py-2.5 px-3">Unit / Crate</th>
+                  <th className="py-2.5 px-3 text-right">Purchase Cost</th>
                   <th className="py-2.5 px-3 text-right">B2B Price</th>
                   <th className="py-2.5 px-3 text-right">B2C MRP</th>
                   <th className="py-2.5 px-3 text-right">GST %</th>
@@ -224,6 +225,9 @@ export function ProductsFeature() {
                       </td>
                       <td className="py-2.5 px-3 text-slate-500">
                         {p.unitType} ({p.unitsPerCrate}/crate)
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-amber-800">
+                        {formatInr(p.purchasePrice || "0")}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono font-bold">
                         {formatInr(p.retailerPrice)}

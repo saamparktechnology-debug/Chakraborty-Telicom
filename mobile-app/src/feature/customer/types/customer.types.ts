@@ -4,6 +4,7 @@ export interface CustomerSubscriptionItem {
   id: string;
   productId: string;
   productName: string;
+  productImageUrl?: string | null;
   customerPrice: number;
   gstPercentage: number;
   dailyQty: number;
@@ -14,6 +15,7 @@ export interface CustomerDeliveryItem {
   id: string;
   deliveryDate: string;
   productName: string;
+  productImageUrl?: string | null;
   deliveredQty: number;
   isGstBill: boolean;
   gstPercentage: number;

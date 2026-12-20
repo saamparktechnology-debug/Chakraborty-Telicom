@@ -44,6 +44,23 @@ export class AnalyticsController {
       next(error);
     }
   }
+
+  async getProfitLoss(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const from = req.query.from as string | undefined;
+      const to = req.query.to as string | undefined;
+      const channel = (req.query.channel as 'ALL' | 'B2B' | 'B2C') || 'ALL';
+
+      const report = await analyticsService.getProfitLossReport({
+        from,
+        to,
+        channel,
+      });
+      res.status(200).json({ success: true, ...report });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export const analyticsController = new AnalyticsController();

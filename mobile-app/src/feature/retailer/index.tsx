@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AppHeader } from "../../components/AppHeader";
+import { ProductImageZoomModal } from "../../components/ProductImageZoomModal";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useRetailerPassbook } from "./hooks/useRetailerPassbook";
 import { exportAndShareHtmlPdf } from "../../lib/pdf-export";
@@ -22,6 +23,7 @@ export default function RetailerFeatureScreen() {
   const theme = useAuthStore((s) => s.theme);
   const apiBaseUrl = useAuthStore((s) => s.apiBaseUrl);
   const isDark = theme === "dark";
+  const [zoomImage, setZoomImage] = useState<{ uri: string; title: string } | null>(null);
 
   const {
     user,
@@ -1104,33 +1106,49 @@ export default function RetailerFeatureScreen() {
                     <View
                       key={p.id}
                       style={[
-                        styles.priceRow,
-                        { borderBottomColor: borderCol },
+                        styles.productCardBig,
+                        {
+                          backgroundColor: isDark ? "#0F172A" : "#F8FAFC",
+                          borderColor: borderCol,
+                        },
                       ]}
                     >
-                      <View style={styles.prodLeftRow}>
-                        <View
-                          style={[styles.thumbBox, { borderColor: borderCol }]}
-                        >
-                          {imgUri ? (
-                            <Image
-                              source={{ uri: imgUri }}
-                              style={styles.thumbImg}
-                              resizeMode="contain"
-                            />
-                          ) : (
-                            <Text
-                              style={{
-                                fontSize: 9,
-                                fontWeight: "800",
-                                color: "#4F46E5",
-                              }}
-                            >
-                              {p.category.slice(0, 4).toUpperCase()}
-                            </Text>
-                          )}
-                        </View>
-                        <View style={{ flex: 1 }}>
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        disabled={!imgUri}
+                        onPress={() =>
+                          imgUri &&
+                          setZoomImage({ uri: imgUri, title: p.name })
+                        }
+                        style={[
+                          styles.bigImgBox,
+                          {
+                            backgroundColor: isDark ? "#1E293B" : "#FFFFFF",
+                            borderColor: borderCol,
+                          },
+                        ]}
+                      >
+                        {imgUri ? (
+                          <Image
+                            source={{ uri: imgUri }}
+                            style={styles.thumbImg}
+                            resizeMode="contain"
+                          />
+                        ) : (
+                          <Text
+                            style={{
+                              fontSize: 14,
+                              fontWeight: "900",
+                              color: "#4F46E5",
+                            }}
+                          >
+                            {p.category.toUpperCase()}
+                          </Text>
+                        )}
+                      </TouchableOpacity>
+
+                      <View style={styles.productCardBody}>
+                        <View style={{ flex: 1, paddingRight: 10 }}>
                           <Text
                             style={[styles.prodTitle, { color: textPrimary }]}
                           >
@@ -1138,9 +1156,9 @@ export default function RetailerFeatureScreen() {
                           </Text>
                           <Text
                             style={{
-                              fontSize: 11,
+                              fontSize: 11.5,
                               color: textSecondary,
-                              marginTop: 2,
+                              marginTop: 3,
                             }}
                           >
                             SKU: {p.skuCode} • {p.unitType} • {p.unitsPerCrate}{" "}
@@ -1148,30 +1166,30 @@ export default function RetailerFeatureScreen() {
                           </Text>
                           <Text
                             style={{
-                              fontSize: 10.5,
+                              fontSize: 11,
                               fontWeight: "700",
                               color: "#4F46E5",
-                              marginTop: 2,
+                              marginTop: 3,
                             }}
                           >
                             GST: {p.gstPercentage}% (Incl.)
                           </Text>
                         </View>
-                      </View>
 
-                      <View style={{ alignItems: "flex-end" }}>
-                        <Text style={styles.wholesalePrice}>
-                          ₹{p.retailerPrice.toFixed(2)}
-                        </Text>
-                        <Text
-                          style={{
-                            fontSize: 11,
-                            color: textSecondary,
-                            marginTop: 2,
-                          }}
-                        >
-                          MRP: ₹{p.mrp.toFixed(2)}
-                        </Text>
+                        <View style={{ alignItems: "flex-end" }}>
+                          <Text style={styles.wholesalePrice}>
+                            ₹{p.retailerPrice.toFixed(2)}
+                          </Text>
+                          <Text
+                            style={{
+                              fontSize: 11.5,
+                              color: textSecondary,
+                              marginTop: 2,
+                            }}
+                          >
+                            MRP: ₹{p.mrp.toFixed(2)}
+                          </Text>
+                        </View>
                       </View>
                     </View>
                   );
@@ -1181,6 +1199,13 @@ export default function RetailerFeatureScreen() {
           )}
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <ProductImageZoomModal
+        visible={Boolean(zoomImage)}
+        imageUri={zoomImage?.uri || null}
+        title={zoomImage?.title}
+        onClose={() => setZoomImage(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -1317,6 +1342,26 @@ const styles = StyleSheet.create({
     gap: 10,
     flex: 1,
     paddingRight: 8,
+  },
+  productCardBig: {
+    borderRadius: 18,
+    borderWidth: 1,
+    overflow: "hidden",
+    marginBottom: 14,
+  },
+  bigImgBox: {
+    width: "100%",
+    height: 185,
+    borderBottomWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 8,
+  },
+  productCardBody: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: 12,
   },
   thumbBox: {
     width: 44,

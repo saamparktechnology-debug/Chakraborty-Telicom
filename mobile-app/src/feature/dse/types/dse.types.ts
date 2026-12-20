@@ -160,3 +160,17 @@ export interface OnboardPartyInput {
   subscribedProductId?: string;
   dailySubscriptionQty?: number;
 }
+
+export interface DseEodCashSummary {
+  date: string;
+  collectedCash: number;
+  collectedUpi: number;
+  collectedTotal: number;
+  handedOverCash: number;
+  handedOverUpi: number;
+  handedOverTotal: number;
+  pendingCash: number;
+  pendingUpi: number;
+  pendingTotal: number;
+  status: "NO_COLLECTION" | "PENDING" | "PARTIAL" | "SETTLED" | "EXCESS";
+}
