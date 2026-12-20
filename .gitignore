@@ -35,6 +35,9 @@ android/app/build/
 *.jks
 *.p12
 *.key
+*.apk
+*.aab
+credentials.json
 
 Local SQLite & Database Files, Uploads
 

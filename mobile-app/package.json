@@ -6,7 +6,7 @@
   "scripts": {
     "start": "expo start -c",
     "tunnel": "expo start --tunnel --go",
-    "android": "expo start --android",
+    "android": "expo run:android",
     "web": "expo start --web",
     "build:apk": "eas build --platform android --profile production-apk"
   },
