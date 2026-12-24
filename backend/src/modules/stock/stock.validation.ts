@@ -5,6 +5,7 @@ const stockItemLineSchema = z.object({
   cratesQty: z.coerce.number().int().min(0).default(0),
   looseQty: z.coerce.number().int().min(0).default(0),
   totalUnits: z.coerce.number().int().min(0).optional(),
+  recordZeroReturn: z.boolean().optional(),
 });
 
 export const amulInwardStockBodySchema = z.object({
@@ -21,12 +22,28 @@ export const allocateToDseBodySchema = z.object({
 
 export const returnFromDseBodySchema = z.object({
   dseId: z.string().uuid(),
+  returnDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format (YYYY-MM-DD)")
+    .optional(),
   returnAllRemaining: z.boolean().default(false),
+  clearRemainingOnMismatch: z.boolean().default(false),
   items: z.array(stockItemLineSchema).optional(),
   notes: z.string().max(300).optional(),
 });
 
 export const eodCashQuerySchema = z.object({
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format (YYYY-MM-DD)")
+    .optional(),
+});
+
+export const dseProfileParamsSchema = z.object({
+  dseId: z.string().uuid("Invalid DSE ID"),
+});
+
+export const dseProfileQuerySchema = z.object({
   date: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format (YYYY-MM-DD)")

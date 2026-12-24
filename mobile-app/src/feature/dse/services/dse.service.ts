@@ -7,6 +7,7 @@ import {
   RetailerOrder,
   DseVehicleStockRow,
   DseEodCashSummary,
+  DseOneTimeOrderItem,
   CreateIndentInput,
   InstantBillInput,
   SpotBillInput,
@@ -390,5 +391,49 @@ export const dseService = {
     }
     const res = await apiClient.post(DSE_ENDPOINTS.ONBOARD_USER, body);
     return res.data;
+  },
+
+  async listPendingOneTimeOrders(): Promise<DseOneTimeOrderItem[]> {
+    try {
+      const res = await apiClient.get(DSE_ENDPOINTS.ONE_TIME_ORDERS, {
+        params: { status: "PENDING" },
+      });
+      const list = Array.isArray(res.data?.data)
+        ? res.data.data
+        : Array.isArray(res.data)
+          ? res.data
+          : [];
+      return list.map((o: Record<string, unknown>) => ({
+        id: String(o.id || ""),
+        customerId: String(o.customerId || ""),
+        customerName: String(o.customerName || "Customer"),
+        customerPhone: String(o.customerPhone || ""),
+        customerAddress: o.customerAddress ? String(o.customerAddress) : null,
+        productId: String(o.productId || ""),
+        productName: String(o.productName || "Amul Item"),
+        productType:
+          String(o.productType || "DAIRY") === "BEVERAGES"
+            ? "BEVERAGES"
+            : "DAIRY",
+        productImageUrl: o.productImageUrl ? String(o.productImageUrl) : null,
+        deliveryDate: String(o.deliveryDate || "").slice(0, 10),
+        quantity: Number(o.quantity || 1),
+        status:
+          (o.status as "PENDING" | "DELIVERED" | "CANCELLED") || "PENDING",
+        unitPrice: parseFloat(String(o.unitPrice ?? "0")) || 0,
+        totalAmount: parseFloat(String(o.totalAmount ?? "0")) || 0,
+        notes: o.notes ? String(o.notes) : null,
+      }));
+    } catch {
+      return [];
+    }
+  },
+
+  async deliverOneTimeOrder(orderId: string, isGstBill?: boolean) {
+    const res = await apiClient.post(
+      DSE_ENDPOINTS.DELIVER_ONE_TIME_ORDER(orderId),
+      { isGstBill: Boolean(isGstBill) },
+    );
+    return res.data?.data ?? res.data;
   },
 };

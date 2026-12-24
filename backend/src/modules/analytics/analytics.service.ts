@@ -189,9 +189,16 @@ export class AnalyticsService {
         }
       }
 
+      let oneTimeOrderQty = 0;
+      for (const oto of oneTimeOrdersForLoading) {
+        if (oto.productId === product.id) {
+          oneTimeOrderQty += oto.quantity;
+        }
+      }
+
       const totalUnitsNeeded = Math.max(
         0,
-        indentedQty + activeSubQty - skippedQty,
+        indentedQty + activeSubQty - skippedQty + oneTimeOrderQty,
       );
       const crates = Math.floor(
         totalUnitsNeeded / Math.max(1, prod.unitsPerCrate),
@@ -227,6 +234,7 @@ export class AnalyticsService {
         indentedQty,
         activeSubQty,
         skippedQty,
+        oneTimeOrderQty,
         totalUnitsNeeded,
         crates,
         loose,
@@ -280,6 +288,7 @@ export class AnalyticsService {
       products,
       indentedOrdersForLoading,
       skipDaysForLoading,
+      oneTimeOrdersForLoading,
     ] = await Promise.all([
       prisma.retailerOrder.findMany({
         where: { status: OrderStatus.DELIVERED, billedAt: { gte: todayStart } },
@@ -317,6 +326,12 @@ export class AnalyticsService {
       }),
       prisma.customerSkipDay.findMany({
         where: { skipDate: targetLoadingDate },
+      }),
+      prisma.customerOneTimeOrder.findMany({
+        where: {
+          deliveryDate: targetLoadingDate,
+          status: OneTimeOrderStatus.PENDING,
+        },
       }),
     ]);
 

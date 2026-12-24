@@ -67,7 +67,7 @@ export function ProductPaletteGrid({
                 ) : (
                   <div className="text-center p-4">
                     <div className="text-xs font-extrabold uppercase text-indigo-600">
-                      {p.category}
+                      {p.category} • {p.productType === "BEVERAGES" ? "Beverages" : "Dairy"}
                     </div>
                     <div className="text-[11px] text-slate-400 mt-0.5">
                       No {selectedSide} image uploaded yet

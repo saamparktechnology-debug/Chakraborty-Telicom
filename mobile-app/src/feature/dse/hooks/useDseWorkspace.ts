@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { dseService } from "../services/dse.service";
+import { useAuthStore } from "../../../store/useAuthStore";
 import {
   DseActiveTab,
   ProductItem,
@@ -8,6 +9,7 @@ import {
   RetailerOrder,
   DseVehicleStockRow,
   DseEodCashSummary,
+  DseOneTimeOrderItem,
   CreateIndentInput,
   InstantBillInput,
   SpotBillInput,
@@ -18,7 +20,16 @@ import {
 import { getErrorMessage } from "../../../lib/api";
 
 export function useDseWorkspace() {
-  const [activeTab, setActiveTab] = useState<DseActiveTab>("BEAT");
+  const user = useAuthStore((s) => s.user);
+  const connectionType = user?.dseConnectionType || "BOTH";
+
+  const [activeTab, setActiveTab] = useState<DseActiveTab>(() =>
+    connectionType === "HOME"
+      ? "DROPS"
+      : connectionType === "RETAIL"
+        ? "BILLING"
+        : "BEAT",
+  );
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [vehicleStockMap, setVehicleStockMap] = useState<
     Record<string, DseVehicleStockRow>
@@ -26,6 +37,7 @@ export function useDseWorkspace() {
   const [retailers, setRetailers] = useState<RetailerParty[]>([]);
   const [customers, setCustomers] = useState<CustomerParty[]>([]);
   const [orders, setOrders] = useState<RetailerOrder[]>([]);
+  const [oneTimeOrders, setOneTimeOrders] = useState<DseOneTimeOrderItem[]>([]);
   const [eodCash, setEodCash] = useState<DseEodCashSummary | null>(null);
 
   const [loading, setLoading] = useState(true);
@@ -37,27 +49,38 @@ export function useDseWorkspace() {
     setLoading(true);
     setError(null);
     try {
-      const [prodList, stockMap, retList, custList, ordList, eodSummary] =
-        await Promise.all([
-          dseService.listProducts(),
-          dseService.getMyVehicleStock(),
-          dseService.listRetailers(),
-          dseService.listCustomers(),
-          dseService.listOrders(),
-          dseService.getMyEodCashSummary(),
-        ]);
+      const [
+        prodList,
+        stockMap,
+        retList,
+        custList,
+        ordList,
+        eodSummary,
+        extraOrders,
+      ] = await Promise.all([
+        dseService.listProducts(),
+        dseService.getMyVehicleStock(),
+        dseService.listRetailers(),
+        dseService.listCustomers(),
+        dseService.listOrders(),
+        dseService.getMyEodCashSummary(),
+        connectionType === "RETAIL"
+          ? Promise.resolve([] as DseOneTimeOrderItem[])
+          : dseService.listPendingOneTimeOrders(),
+      ]);
       setProducts(prodList);
       setVehicleStockMap(stockMap);
       setRetailers(retList);
       setCustomers(custList);
       setOrders(ordList);
       setEodCash(eodSummary);
+      setOneTimeOrders(extraOrders);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [connectionType]);
 
   useEffect(() => {
     loadWorkspace();
@@ -184,6 +207,28 @@ export function useDseWorkspace() {
     }
   };
 
+  const submitDeliverOneTimeOrder = async (
+    orderId: string,
+    isGstBill?: boolean,
+  ): Promise<boolean> => {
+    setSubmitting(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await dseService.deliverOneTimeOrder(orderId, isGstBill);
+      setFeedback(
+        `1-Day extra order delivered! Deducted ₹${res?.deductedAmount || ""} from wallet & updated Vehicle Stock.`,
+      );
+      await loadWorkspace();
+      return true;
+    } catch (err) {
+      setError(getErrorMessage(err));
+      return false;
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const submitOnboardParty = async (
     input: OnboardPartyInput,
   ): Promise<boolean> => {
@@ -213,6 +258,7 @@ export function useDseWorkspace() {
     retailers,
     customers,
     orders,
+    oneTimeOrders,
     eodCash,
     loading,
     submitting,
@@ -227,6 +273,7 @@ export function useDseWorkspace() {
     submitUpdateInvoice,
     submitCollectDue,
     submitCustomerDrop,
+    submitDeliverOneTimeOrder,
     submitOnboardParty,
   };
 }

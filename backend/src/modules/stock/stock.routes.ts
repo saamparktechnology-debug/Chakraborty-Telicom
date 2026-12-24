@@ -9,6 +9,8 @@ import {
   returnFromDseBodySchema,
   eodCashQuerySchema,
   recordDseCashHandoverBodySchema,
+  dseProfileParamsSchema,
+  dseProfileQuerySchema,
 } from "./stock.validation";
 
 const router = Router();
@@ -18,6 +20,17 @@ router.use(authenticate);
 // GET /api/stock/overview (Admin sees Godown + all DSEs; DSE sees own live vehicle stock)
 router.get("/overview", requireRoles(Role.ADMIN, Role.DSE), (req, res, next) =>
   stockController.getOverview(req, res, next),
+);
+
+// GET /api/stock/dse-profile/:dseId (Unified DSE profile: stock reconciliation, mismatch logs, cash handover, recent orders)
+router.get(
+  "/dse-profile/:dseId",
+  requireRoles(Role.ADMIN, Role.DSE),
+  validateRequest({
+    params: dseProfileParamsSchema,
+    query: dseProfileQuerySchema,
+  }),
+  (req, res, next) => stockController.getDseProfile(req, res, next),
 );
 
 // POST /api/stock/inward (Admin adds stock received from AMUL Dairy)
@@ -36,7 +49,7 @@ router.post(
   (req, res, next) => stockController.allocateToDse(req, res, next),
 );
 
-// POST /api/stock/return (Admin records EOD unsold stock return from DSE back to Godown)
+// POST /api/stock/return (Admin records EOD unsold stock return from DSE back to Godown with mismatch tracking)
 router.post(
   "/return",
   requireRoles(Role.ADMIN),

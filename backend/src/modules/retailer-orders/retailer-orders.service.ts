@@ -19,6 +19,54 @@ import {
 } from "./retailer-orders.validation";
 
 export class RetailerOrdersService {
+  private assertRetailOrderPermissions(
+    actor: AuthenticatedUser,
+    retailer: { name: string; shopName?: string | null; productCategoryScope?: ProductCategoryScope },
+    products: Array<{ name: string; productType?: ProductType }>,
+  ) {
+    if (
+      actor.role === Role.DSE &&
+      actor.dseConnectionType === DseConnectionType.HOME
+    ) {
+      throw new AppError(
+        403,
+        "CONNECTION_TYPE_RESTRICTED",
+        "Home-only DSE accounts cannot create or bill B2B Retailer orders.",
+      );
+    }
+
+    const dseScope =
+      actor.role === Role.DSE
+        ? actor.productCategoryScope || ProductCategoryScope.BOTH
+        : ProductCategoryScope.BOTH;
+    const retailerScope =
+      retailer.productCategoryScope || ProductCategoryScope.BOTH;
+
+    for (const p of products) {
+      const pType = p.productType || ProductType.DAIRY;
+      if (
+        dseScope !== ProductCategoryScope.BOTH &&
+        String(dseScope) !== String(pType)
+      ) {
+        throw new AppError(
+          403,
+          "CATEGORY_NOT_PERMITTED",
+          `Your DSE account is restricted to ${dseScope} products and cannot bill ${p.name} (${pType}).`,
+        );
+      }
+      if (
+        retailerScope !== ProductCategoryScope.BOTH &&
+        String(retailerScope) !== String(pType)
+      ) {
+        throw new AppError(
+          403,
+          "CATEGORY_NOT_PERMITTED",
+          `Retailer ${retailer.shopName || retailer.name} is restricted to ${retailerScope} products and cannot order ${p.name} (${pType}).`,
+        );
+      }
+    }
+  }
+
   /**
    * Option B (Tax-Inclusive Single GST):
    * - If isGstBill = true and gstPct > 0:
@@ -155,6 +203,7 @@ export class RetailerOrdersService {
         "One or more products are unavailable or invalid.",
       );
     }
+    this.assertRetailOrderPermissions(actor, retailer, products);
     const productMap = new Map(products.map((p) => [p.id, p]));
 
     const invoiceNumber = `${env.INVOICE_NUMBER_PREFIX}${Date.now().toString().slice(-6)}`;

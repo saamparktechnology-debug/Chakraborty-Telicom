@@ -3,6 +3,7 @@ import {
   RetailerShop,
   DseOption,
   OnboardRetailerPayload,
+  UpdateRetailerPayload,
   CollectDuePayload,
   LedgerPassbookEntry,
 } from '../types/types';
@@ -27,6 +28,14 @@ export const retailersService = {
       body: JSON.stringify({ ...payload, role: 'RETAILER' }),
     });
     return { ...res.user, currentDue: '0.00' };
+  },
+
+  async updateRetailer(retailerId: string, payload: UpdateRetailerPayload): Promise<RetailerShop> {
+    const res = await apiRequest<{ success: boolean; user: RetailerShop }>(`/users/${retailerId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    return res.user;
   },
 
   async collectStandaloneDue(payload: CollectDuePayload): Promise<{ currentDue: string }> {

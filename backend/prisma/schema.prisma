@@ -50,6 +50,29 @@ RETAILER_SALE_DEDUCTION
 CUSTOMER_DROP_DEDUCTION
 }
 
+enum DseConnectionType {
+HOME
+RETAIL
+BOTH
+}
+
+enum ProductType {
+DAIRY
+BEVERAGES
+}
+
+enum ProductCategoryScope {
+DAIRY
+BEVERAGES
+BOTH
+}
+
+enum OneTimeOrderStatus {
+PENDING
+DELIVERED
+CANCELLED
+}
+
 model User {
 id                  String    @id @default(uuid())
 role                Role
@@ -61,7 +84,11 @@ passwordHash        String    @map("password_hash")
 assignedDseId       String?   @map("assigned_dse_id")
 createdById         String?   @map("created_by_id")
 address             String?   @db.Text
-isActive            Boolean   @default(true) @map("is_active")
+isActive             Boolean              @default(true) @map("is_active")
+dseConnectionType    DseConnectionType    @default(BOTH) @map("dse_connection_type")
+homeConnectionRate   Decimal              @default(0.00) @map("home_connection_rate") @db.Decimal(10, 2)
+retailConnectionRate Decimal              @default(0.00) @map("retail_connection_rate") @db.Decimal(10, 2)
+productCategoryScope ProductCategoryScope @default(BOTH) @map("product_category_scope")
 emailVerified       Boolean   @default(false) @map("email_verified")
 mfaEnabled          Boolean   @default(false) @map("mfa_enabled")
 mfaSecret           String?   @map("mfa_secret")
@@ -88,8 +115,13 @@ authSessions        AuthSession[]
 dseStocks           DseStock[]             @relation("DseVehicleStocks")
 dseStockMovements   StockMovement[]        @relation("DseStockMovements")
 recordedMovements     StockMovement[]        @relation("ActorStockMovements")
-dseCashHandovers      DseCashHandover[]      @relation("DseCashHandovers")
-receivedCashHandovers DseCashHandover[]      @relation("AdminReceivedHandovers")
+dseCashHandovers        DseCashHandover[]      @relation("DseCashHandovers")
+receivedCashHandovers   DseCashHandover[]      @relation("AdminReceivedHandovers")
+dseStockReturnLogs      DseStockReturnLog[]    @relation("DseStockReturnLogs")
+recordedStockReturnLogs DseStockReturnLog[]    @relation("RecordedStockReturnLogs")
+customerOneTimeOrders   CustomerOneTimeOrder[] @relation("CustomerOneTimeOrders")
+dseOneTimeOrders        CustomerOneTimeOrder[] @relation("DseOneTimeOrders")
+deliveredOneTimeOrders  CustomerOneTimeOrder[] @relation("DeliveredOneTimeOrders")
 
 @@index([role])
 @@index([assignedDseId])
@@ -101,6 +133,7 @@ id                  String          @id @default(uuid())
 skuCode             String          @unique @map("sku_code") @db.VarChar(64)
 name                String
 category            String          @db.VarChar(64)
+productType         ProductType     @default(DAIRY) @map("product_type")
 unitType            ProductUnitType @default(Pouch) @map("unit_type")
 unitsPerCrate       Int             @default(24) @map("units_per_crate")
 purchasePrice       Decimal         @default(0.00) @map("purchase_price") @db.Decimal(12, 2)
@@ -122,6 +155,8 @@ subscriptions       CustomerSubscription[]
 dailyDeliveries     CustomerDailyDelivery[]
 dseStocks           DseStock[]
 stockMovements      StockMovement[]
+dseStockReturnLogs  DseStockReturnLog[]
+oneTimeOrders       CustomerOneTimeOrder[]
 
 @@map("products")
 }
@@ -362,4 +397,59 @@ receivedBy     User     @relation("AdminReceivedHandovers", fields: [receivedByI
 @@index([dseId, handoverDate])
 @@index([handoverDate])
 @@map("dse_cash_handovers")
+}
+
+model DseStockReturnLog {
+id                String   @id @default(uuid())
+dseId             String   @map("dse_id")
+productId         String   @map("product_id")
+recordedById      String   @map("recorded_by_id")
+returnDate        DateTime @map("return_date")
+issuedQty         Int      @default(0) @map("issued_qty")
+soldQty           Int      @default(0) @map("sold_qty")
+expectedReturnQty Int      @default(0) @map("expected_return_qty")
+actualReturnedQty Int      @default(0) @map("actual_returned_qty")
+mismatchQty       Int      @default(0) @map("mismatch_qty")
+isMismatch        Boolean  @default(false) @map("is_mismatch")
+clearVehicleStock Boolean  @default(false) @map("clear_vehicle_stock")
+referenceId       String?  @map("reference_id") @db.VarChar(80)
+notes             String?  @db.Text
+createdAt         DateTime @default(now()) @map("created_at")
+
+dse               User     @relation("DseStockReturnLogs", fields: [dseId], references: [id], onDelete: Cascade)
+product           Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+recordedBy        User     @relation("RecordedStockReturnLogs", fields: [recordedById], references: [id])
+
+@@index([dseId, returnDate])
+@@index([isMismatch, returnDate])
+@@map("dse_stock_return_logs")
+}
+
+model CustomerOneTimeOrder {
+id            String             @id @default(uuid())
+customerId    String             @map("customer_id")
+productId     String             @map("product_id")
+dseId         String?            @map("dse_id")
+deliveryDate  DateTime           @map("delivery_date")
+quantity      Int                @default(1)
+status        OneTimeOrderStatus @default(PENDING)
+isGstBill     Boolean            @default(false) @map("is_gst_bill")
+unitPrice     Decimal            @default(0.00) @map("unit_price") @db.Decimal(12, 2)
+purchasePrice Decimal            @default(0.00) @map("purchase_price") @db.Decimal(12, 2)
+totalAmount   Decimal            @default(0.00) @map("total_amount") @db.Decimal(14, 2)
+notes         String?            @db.VarChar(255)
+deliveredAt   DateTime?          @map("delivered_at")
+deliveredById String?            @map("delivered_by_id")
+createdAt     DateTime           @default(now()) @map("created_at")
+updatedAt     DateTime           @updatedAt @map("updated_at")
+
+customer      User               @relation("CustomerOneTimeOrders", fields: [customerId], references: [id], onDelete: Cascade)
+product       Product            @relation(fields: [productId], references: [id])
+dse           User?              @relation("DseOneTimeOrders", fields: [dseId], references: [id], onDelete: SetNull)
+deliveredBy   User?              @relation("DeliveredOneTimeOrders", fields: [deliveredById], references: [id], onDelete: SetNull)
+
+@@index([customerId, deliveryDate])
+@@index([dseId, deliveryDate, status])
+@@index([deliveryDate, status])
+@@map("customer_one_time_orders")
 }

@@ -70,8 +70,19 @@ export async function mobileApiRequest<T = any>(
 }
 
 export const apiClient = {
-  async get<T = any>(endpoint: string): Promise<{ data: T }> {
-    const data = await mobileApiRequest<T>(endpoint, { method: 'GET' });
+  async get<T = any>(
+    endpoint: string,
+    config?: { params?: Record<string, string | number | boolean | undefined | null> }
+  ): Promise<{ data: T }> {
+    let url = endpoint;
+    if (config?.params) {
+      const qs = Object.entries(config.params)
+        .filter(([, v]) => v !== undefined && v !== null && v !== '')
+        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+        .join('&');
+      if (qs) url += (url.includes('?') ? '&' : '?') + qs;
+    }
+    const data = await mobileApiRequest<T>(url, { method: 'GET' });
     return { data };
   },
   async post<T = any>(endpoint: string, body?: unknown): Promise<{ data: T }> {
@@ -93,6 +104,10 @@ export const apiClient = {
       method: 'PATCH',
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
+    return { data };
+  },
+  async delete<T = any>(endpoint: string): Promise<{ data: T }> {
+    const data = await mobileApiRequest<T>(endpoint, { method: 'DELETE' });
     return { data };
   },
 };

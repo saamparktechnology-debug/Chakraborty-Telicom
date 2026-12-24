@@ -15,6 +15,10 @@ export function useCustomerSubscription() {
   );
   const [loading, setLoading] = useState<boolean>(true);
   const [togglingDate, setTogglingDate] = useState<string | null>(null);
+  const [submittingExtra, setSubmittingExtra] = useState<boolean>(false);
+  const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -71,6 +75,47 @@ export function useCustomerSubscription() {
     }
   };
 
+  const handleCreateOneTimeOrder = async (payload: {
+    productId: string;
+    deliveryDate: string;
+    quantity: number;
+    notes?: string;
+  }): Promise<boolean> => {
+    setSubmittingExtra(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      await customerService.createOneTimeOrder(payload);
+      setFeedback(
+        `1-day extra order scheduled for ${payload.deliveryDate}! Your DSE and Admin loading sheet have been updated.`,
+      );
+      await loadDashboard();
+      return true;
+    } catch (err) {
+      setError(getErrorMessage(err));
+      return false;
+    } finally {
+      setSubmittingExtra(false);
+    }
+  };
+
+  const handleCancelOneTimeOrder = async (orderId: string): Promise<boolean> => {
+    setCancellingOrderId(orderId);
+    setError(null);
+    setFeedback(null);
+    try {
+      await customerService.cancelOneTimeOrder(orderId);
+      setFeedback("1-day extra order cancelled.");
+      await loadDashboard();
+      return true;
+    } catch (err) {
+      setError(getErrorMessage(err));
+      return false;
+    } finally {
+      setCancellingOrderId(null);
+    }
+  };
+
   return {
     user,
     activeTab,
@@ -82,12 +127,18 @@ export function useCustomerSubscription() {
     deliveries: dashboard?.deliveries ?? [],
     bills: dashboard?.bills ?? [],
     ledger: dashboard?.ledger ?? [],
+    oneTimeOrders: dashboard?.oneTimeOrders ?? [],
+    catalogProducts: dashboard?.catalogProducts ?? [],
     upcomingDates,
     loading,
     togglingDate,
+    submittingExtra,
+    cancellingOrderId,
     error,
     feedback,
     refresh: loadDashboard,
     handleToggleSkipDate,
+    handleCreateOneTimeOrder,
+    handleCancelOneTimeOrder,
   };
 }

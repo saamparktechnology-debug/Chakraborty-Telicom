@@ -5,6 +5,8 @@ import {
   RetailerShop,
   DseOption,
   OnboardRetailerPayload,
+  UpdateRetailerPayload,
+  ProductCategoryScope,
   CollectDuePayload,
   LedgerPassbookEntry,
 } from "../types/types";
@@ -12,17 +14,22 @@ import { formatInr, downloadTablePdf } from "@/lib/export-utils";
 
 export function OnboardRetailerModal({
   isOpen,
+  editingRetailer = null,
   onClose,
   onSave,
+  onUpdate,
   dseOptions = [],
   currentUserRole = "ADMIN",
 }: {
   isOpen: boolean;
+  editingRetailer?: RetailerShop | null;
   onClose: () => void;
   onSave: (payload: OnboardRetailerPayload) => Promise<void> | void;
+  onUpdate?: (retailerId: string, payload: UpdateRetailerPayload) => Promise<void> | void;
   dseOptions?: DseOption[];
   currentUserRole?: string;
 }) {
+  const isEditing = Boolean(editingRetailer);
   const [shopName, setShopName] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -30,21 +37,33 @@ export function OnboardRetailerModal({
   const [showPassword, setShowPassword] = useState(false);
   const [address, setAddress] = useState("");
   const [assignedDseId, setAssignedDseId] = useState<string>("");
+  const [productCategoryScope, setProductCategoryScope] = useState<ProductCategoryScope>("BOTH");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
-      setShopName("");
-      setName("");
-      setPhone("");
-      setPassword("");
+      if (editingRetailer) {
+        setShopName(editingRetailer.shopName || "");
+        setName(editingRetailer.name || "");
+        setPhone(editingRetailer.phone || "");
+        setPassword("");
+        setAddress(editingRetailer.address || "");
+        setAssignedDseId(editingRetailer.assignedDseId || "");
+        setProductCategoryScope(editingRetailer.productCategoryScope || "BOTH");
+      } else {
+        setShopName("");
+        setName("");
+        setPhone("");
+        setPassword("");
+        setAddress("");
+        setAssignedDseId("");
+        setProductCategoryScope("BOTH");
+      }
       setShowPassword(false);
-      setAddress("");
-      setAssignedDseId("");
       setFormError(null);
     }
-  }, [isOpen]);
+  }, [isOpen, editingRetailer]);
 
   if (!isOpen) return null;
 
@@ -63,7 +82,7 @@ export function OnboardRetailerModal({
       setFormError("Please enter a valid 10-digit mobile number.");
       return;
     }
-    if (!password || password.length < 6) {
+    if (!isEditing && (!password || password.length < 6)) {
       setFormError("Password must be at least 6 characters.");
       return;
     }
@@ -71,14 +90,27 @@ export function OnboardRetailerModal({
     setSaving(true);
     setFormError(null);
     try {
-      await onSave({
-        shopName: shopName.trim(),
-        name: name.trim(),
-        phone: cleanPhone,
-        password,
-        address: address.trim(),
-        assignedDseId: currentUserRole === "ADMIN" ? assignedDseId || null : null,
-      });
+      if (isEditing && editingRetailer && onUpdate) {
+        await onUpdate(editingRetailer.id, {
+          shopName: shopName.trim(),
+          name: name.trim(),
+          phone: cleanPhone,
+          address: address.trim(),
+          assignedDseId: currentUserRole === "ADMIN" ? assignedDseId || null : editingRetailer.assignedDseId,
+          productCategoryScope,
+        });
+        onClose();
+      } else {
+        await onSave({
+          shopName: shopName.trim(),
+          name: name.trim(),
+          phone: cleanPhone,
+          password,
+          address: address.trim(),
+          assignedDseId: currentUserRole === "ADMIN" ? assignedDseId || null : null,
+          productCategoryScope,
+        });
+      }
     } catch (err: unknown) {
       setFormError(
         err instanceof Error ? err.message : "Failed to onboard retailer.",
@@ -89,7 +121,7 @@ export function OnboardRetailerModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[60] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 max-w-md w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between">
           <div>
@@ -97,7 +129,7 @@ export function OnboardRetailerModal({
               B2B Retailer Onboarding
             </span>
             <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-              + Onboard B2B Retailer
+              {isEditing ? `Edit Retailer — ${editingRetailer?.shopName || editingRetailer?.name}` : "+ Onboard B2B Retailer"}
             </h3>
           </div>
           <button
@@ -155,6 +187,7 @@ export function OnboardRetailerModal({
               className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-mono"
             />
           </div>
+{!isEditing && (
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="block font-semibold">
@@ -178,6 +211,8 @@ export function OnboardRetailerModal({
               className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-mono"
             />
           </div>
+          )}
+
           <div>
             <label className="block font-semibold mb-1">
               Shop Address / Beat Area
@@ -214,6 +249,23 @@ export function OnboardRetailerModal({
           ) : (
             <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-semibold">
               This retailer will be automatically assigned to your DSE beat.
+            </div>
+          )}
+
+          {currentUserRole === "ADMIN" && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
+              <label className="block font-bold text-amber-950">
+                Product Category Permission
+              </label>
+              <select
+                value={productCategoryScope}
+                onChange={(e) => setProductCategoryScope(e.target.value as ProductCategoryScope)}
+                className="w-full px-3 py-2 rounded-xl border border-amber-300 bg-white font-semibold"
+              >
+                <option value="BOTH">Both (Dairy + Beverages — All Products)</option>
+                <option value="DAIRY">Dairy Only (Milk, Curd, Paneer, Butter, Ghee)</option>
+                <option value="BEVERAGES">Beverages Only (Amul Kool, Lassi, Shakes)</option>
+              </select>
             </div>
           )}
 
@@ -263,7 +315,7 @@ export function CollectDueModal({
   if (!retailer) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[60] bg-slate-950/60 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-2xl">
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-bold text-slate-900">
@@ -386,7 +438,7 @@ export function KhataPassbookModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[60] bg-slate-950/60 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full p-6 space-y-4 shadow-2xl">
         <div className="flex items-center justify-between">
           <div>

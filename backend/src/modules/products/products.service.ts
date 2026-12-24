@@ -1,4 +1,5 @@
-import { ProductUnitType } from "@prisma/client";
+import { ProductCategoryScope, ProductType, ProductUnitType, Role } from "@prisma/client";
+import { AuthenticatedUser } from "../../middlewares/auth.middleware";
 import { prisma } from "../../config/database";
 import { Money } from "../../config/money";
 import { AppError } from "../../middlewares/error.middleware";
@@ -16,6 +17,7 @@ export class ProductsService {
     skuCode: string;
     name: string;
     category: string;
+    productType?: ProductType;
     unitType: ProductUnitType;
     unitsPerCrate: number;
     purchasePrice?: { toString(): string } | null;
@@ -43,6 +45,7 @@ export class ProductsService {
       skuCode: p.skuCode,
       name: p.name,
       category: p.category,
+      productType: p.productType || ProductType.DAIRY,
       unitType: p.unitType,
       unitsPerCrate: p.unitsPerCrate,
       purchasePrice: p.purchasePrice ? p.purchasePrice.toString() : "0.00",
@@ -59,9 +62,26 @@ export class ProductsService {
     };
   }
 
-  async listProducts(includeUnavailable = true) {
+  async listProducts(includeUnavailable = true, actor?: AuthenticatedUser) {
+    const where: Record<string, unknown> = includeUnavailable
+      ? {}
+      : { isAvailable: true };
+
+    // Enforce Dairy / Beverages permission scope for DSE and Retailer
+    if (
+      actor &&
+      (actor.role === Role.DSE || actor.role === Role.RETAILER) &&
+      actor.productCategoryScope &&
+      actor.productCategoryScope !== ProductCategoryScope.BOTH
+    ) {
+      where.productType =
+        actor.productCategoryScope === ProductCategoryScope.BEVERAGES
+          ? ProductType.BEVERAGES
+          : ProductType.DAIRY;
+    }
+
     const products = await prisma.product.findMany({
-      where: includeUnavailable ? {} : { isAvailable: true },
+      where,
       orderBy: { name: "asc" },
     });
     return products.map((p) => this.serializeProduct(p));
@@ -72,6 +92,7 @@ export class ProductsService {
       skuCode: string;
       name: string;
       category: string;
+      productType?: ProductType;
       unitType: ProductUnitType;
       unitsPerCrate: number;
       purchasePrice?: string | number;
@@ -110,6 +131,7 @@ export class ProductsService {
         skuCode: input.skuCode.trim(),
         name: input.name.trim(),
         category: input.category.trim(),
+        productType: input.productType || ProductType.DAIRY,
         unitType: input.unitType,
         unitsPerCrate: Number(input.unitsPerCrate || 24),
         purchasePrice: purchasePriceStr,
@@ -157,6 +179,7 @@ export class ProductsService {
     if (input.skuCode !== undefined) data.skuCode = input.skuCode.trim();
     if (input.name !== undefined) data.name = input.name.trim();
     if (input.category !== undefined) data.category = input.category.trim();
+    if (input.productType !== undefined) data.productType = input.productType;
     if (input.unitType !== undefined) data.unitType = input.unitType;
     if (input.unitsPerCrate !== undefined)
       data.unitsPerCrate = Number(input.unitsPerCrate);

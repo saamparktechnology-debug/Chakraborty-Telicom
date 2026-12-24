@@ -10,8 +10,10 @@ import {
 } from "react-native";
 import { RetailerOrder } from "../types/dse.types";
 import {
+  printViaBluetoothEscPos,
   printThermalReceipt,
   shareThermalReceiptPdf,
+  shareThermalReceiptText,
   ThermalPaperWidth,
 } from "../../../lib/thermal-print";
 
@@ -29,7 +31,9 @@ export function ThermalReceiptModal({
   onEditInvoice,
 }: ThermalReceiptModalProps) {
   const [paperWidth, setPaperWidth] = useState<ThermalPaperWidth>(58);
-  const [printing, setPrinting] = useState(false);
+  const [busyAction, setBusyAction] = useState<
+    null | "BT" | "TEXT" | "PDF" | "SYS"
+  >(null);
 
   if (!order) return null;
 
@@ -41,23 +45,43 @@ export function ThermalReceiptModal({
   const sgst = totalGst - cgst;
   const totalPaid = Number(order.paidUpi || 0) + Number(order.paidCash || 0);
 
-  const handlePrint = async () => {
-    setPrinting(true);
+  const handleBluetoothPrint = async () => {
+    setBusyAction("BT");
     try {
-      await printThermalReceipt(order, paperWidth);
+      await printViaBluetoothEscPos(order, paperWidth);
     } finally {
-      setPrinting(false);
+      setBusyAction(null);
     }
   };
 
-  const handleShare = async () => {
-    setPrinting(true);
+  const handleShareText = async () => {
+    setBusyAction("TEXT");
+    try {
+      await shareThermalReceiptText(order, paperWidth);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSharePdf = async () => {
+    setBusyAction("PDF");
     try {
       await shareThermalReceiptPdf(order, paperWidth);
     } finally {
-      setPrinting(false);
+      setBusyAction(null);
     }
   };
+
+  const handleSystemPrint = async () => {
+    setBusyAction("SYS");
+    try {
+      await printThermalReceipt(order, paperWidth);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const isBusy = busyAction !== null;
 
   return (
     <Modal
@@ -78,7 +102,9 @@ export function ThermalReceiptModal({
         >
           <View style={styles.headerRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.badgeText}>INVOICE READY • THERMAL BILL</Text>
+              <Text style={styles.badgeText}>
+                INVOICE READY • MT580P THERMAL BILL
+              </Text>
               <Text
                 style={[
                   styles.title,
@@ -93,7 +119,7 @@ export function ThermalReceiptModal({
             </TouchableOpacity>
           </View>
 
-          {/* Paper Width Toggle (58mm / 80mm) */}
+          {/* Paper Width Toggle (58mm MT580P / 80mm) */}
           <View style={styles.widthToggleRow}>
             <Text
               style={{
@@ -102,7 +128,7 @@ export function ThermalReceiptModal({
                 color: isDark ? "#CBD5E1" : "#334155",
               }}
             >
-              Thermal Roll Size:
+              Roll Size:
             </Text>
             <View style={{ flexDirection: "row", gap: 6 }}>
               {([58, 80] as const).map((w) => {
@@ -132,7 +158,7 @@ export function ThermalReceiptModal({
                             : "#475569",
                       }}
                     >
-                      {w}mm
+                      {w === 58 ? "58mm (MT580P)" : "80mm"}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -184,10 +210,10 @@ export function ThermalReceiptModal({
                   <Text style={styles.monoBold}>{item.productName}</Text>
                   <View style={styles.monoRow}>
                     <Text style={styles.mono}>
-                      {qty} x ₹{item.unitPrice.toFixed(2)}
+                      {qty} x Rs.{item.unitPrice.toFixed(2)}
                     </Text>
                     <Text style={styles.monoBold}>
-                      ₹{item.lineTotal.toFixed(2)}
+                      Rs.{item.lineTotal.toFixed(2)}
                     </Text>
                   </View>
                 </View>
@@ -203,13 +229,13 @@ export function ThermalReceiptModal({
                 <View style={styles.monoRow}>
                   <Text style={styles.mono}>Taxable Base:</Text>
                   <Text style={styles.mono}>
-                    ₹{Number(order.taxableSubtotal || 0).toFixed(2)}
+                    Rs.{Number(order.taxableSubtotal || 0).toFixed(2)}
                   </Text>
                 </View>
                 <View style={styles.monoRow}>
                   <Text style={styles.mono}>CGST / SGST:</Text>
                   <Text style={styles.mono}>
-                    ₹{cgst.toFixed(2)} + ₹{sgst.toFixed(2)}
+                    Rs.{cgst.toFixed(2)} + Rs.{sgst.toFixed(2)}
                   </Text>
                 </View>
               </>
@@ -217,18 +243,18 @@ export function ThermalReceiptModal({
 
             <View style={styles.monoRow}>
               <Text style={styles.monoBold}>Current Bill:</Text>
-              <Text style={styles.monoBold}>₹{order.subtotal.toFixed(2)}</Text>
+              <Text style={styles.monoBold}>Rs.{order.subtotal.toFixed(2)}</Text>
             </View>
             <View style={styles.monoRow}>
               <Text style={styles.mono}>Previous Due:</Text>
               <Text style={styles.mono}>
-                ₹{order.previousDueSnapshot.toFixed(2)}
+                Rs.{order.previousDueSnapshot.toFixed(2)}
               </Text>
             </View>
             <View style={styles.monoRow}>
               <Text style={styles.monoBold}>Total Payable:</Text>
               <Text style={styles.monoBold}>
-                ₹{order.totalPayable.toFixed(2)}
+                Rs.{order.totalPayable.toFixed(2)}
               </Text>
             </View>
 
@@ -238,15 +264,15 @@ export function ThermalReceiptModal({
 
             <View style={styles.monoRow}>
               <Text style={styles.mono}>Paid UPI:</Text>
-              <Text style={styles.mono}>₹{order.paidUpi.toFixed(2)}</Text>
+              <Text style={styles.mono}>Rs.{order.paidUpi.toFixed(2)}</Text>
             </View>
             <View style={styles.monoRow}>
               <Text style={styles.mono}>Paid Cash:</Text>
-              <Text style={styles.mono}>₹{order.paidCash.toFixed(2)}</Text>
+              <Text style={styles.mono}>Rs.{order.paidCash.toFixed(2)}</Text>
             </View>
             <View style={styles.monoRow}>
               <Text style={styles.monoBold}>Total Paid:</Text>
-              <Text style={styles.monoBold}>₹{totalPaid.toFixed(2)}</Text>
+              <Text style={styles.monoBold}>Rs.{totalPaid.toFixed(2)}</Text>
             </View>
 
             <Text style={styles.monoDivider}>
@@ -256,30 +282,55 @@ export function ThermalReceiptModal({
             <View style={styles.monoRow}>
               <Text style={styles.monoTotal}>CLOSING DUE:</Text>
               <Text style={styles.monoTotal}>
-                ₹{order.closingDue.toFixed(2)}
+                Rs.{order.closingDue.toFixed(2)}
               </Text>
             </View>
           </ScrollView>
 
-          {/* Action Buttons */}
+          {/* Primary Action: 1-Tap Direct Bluetooth ESC/POS Print for Mentation MT580P */}
           <TouchableOpacity
-            onPress={handlePrint}
-            disabled={printing}
-            style={[styles.printBtn, printing && { opacity: 0.7 }]}
+            onPress={handleBluetoothPrint}
+            disabled={isBusy}
+            style={[styles.printBtn, isBusy && { opacity: 0.7 }]}
           >
-            {printing ? (
+            {busyAction === "BT" ? (
               <ActivityIndicator color="#FFFFFF" />
             ) : (
               <Text style={styles.printBtnText}>
-                🖨️ Print {paperWidth}mm Thermal Bill
+                🖨️ Print Bluetooth (MT580P {paperWidth}mm)
               </Text>
             )}
           </TouchableOpacity>
 
           <View style={styles.secondaryRow}>
             <TouchableOpacity
-              onPress={handleShare}
-              disabled={printing}
+              onPress={handleShareText}
+              disabled={isBusy}
+              style={[
+                styles.secondaryBtn,
+                {
+                  backgroundColor: isDark ? "#0F172A" : "#EEF2FF",
+                  borderColor: isDark ? "#334155" : "#C7D2FE",
+                },
+              ]}
+            >
+              {busyAction === "TEXT" ? (
+                <ActivityIndicator size="small" color="#4F46E5" />
+              ) : (
+                <Text
+                  style={[
+                    styles.secondaryBtnText,
+                    { color: isDark ? "#C7D2FE" : "#3730A3" },
+                  ]}
+                >
+                  📤 Share Text
+                </Text>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={handleSharePdf}
+              disabled={isBusy}
               style={[
                 styles.secondaryBtn,
                 {
@@ -288,16 +339,47 @@ export function ThermalReceiptModal({
                 },
               ]}
             >
-              <Text
-                style={[
-                  styles.secondaryBtnText,
-                  { color: isDark ? "#F8FAFC" : "#0F172A" },
-                ]}
-              >
-                📤 Share / PDF
-              </Text>
+              {busyAction === "PDF" ? (
+                <ActivityIndicator size="small" color="#334155" />
+              ) : (
+                <Text
+                  style={[
+                    styles.secondaryBtnText,
+                    { color: isDark ? "#F8FAFC" : "#0F172A" },
+                  ]}
+                >
+                  📄 PDF
+                </Text>
+              )}
             </TouchableOpacity>
 
+            <TouchableOpacity
+              onPress={handleSystemPrint}
+              disabled={isBusy}
+              style={[
+                styles.secondaryBtn,
+                {
+                  backgroundColor: isDark ? "#0F172A" : "#F1F5F9",
+                  borderColor: isDark ? "#334155" : "#CBD5E1",
+                },
+              ]}
+            >
+              {busyAction === "SYS" ? (
+                <ActivityIndicator size="small" color="#334155" />
+              ) : (
+                <Text
+                  style={[
+                    styles.secondaryBtnText,
+                    { color: isDark ? "#F8FAFC" : "#0F172A" },
+                  ]}
+                >
+                  🖨️ System
+                </Text>
+              )}
+            </TouchableOpacity>
+          </View>
+
+          <View style={[styles.secondaryRow, { marginTop: 8 }]}>
             {onEditInvoice ? (
               <TouchableOpacity
                 onPress={() => {
@@ -339,6 +421,17 @@ export function ThermalReceiptModal({
               </Text>
             </TouchableOpacity>
           </View>
+
+          <Text
+            style={{
+              fontSize: 10.5,
+              color: isDark ? "#94A3B8" : "#64748B",
+              textAlign: "center",
+              marginTop: 8,
+            }}
+          >
+            MT580P Setup: Pair via Bluetooth (PIN 0000/1234) and select MT580P in RawBT app for 1-tap printing.
+          </Text>
         </View>
       </View>
     </Modal>
@@ -356,7 +449,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     padding: 18,
     borderTopWidth: 1,
-    maxHeight: "88%",
+    maxHeight: "90%",
   },
   headerRow: {
     flexDirection: "row",
@@ -402,8 +495,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderStyle: "dashed",
     borderRadius: 14,
-    maxHeight: 330,
-    marginBottom: 14,
+    maxHeight: 280,
+    marginBottom: 12,
   },
   monoCenterBold: {
     fontFamily: "monospace",
@@ -466,13 +559,13 @@ const styles = StyleSheet.create({
   },
   secondaryBtn: {
     flex: 1,
-    paddingVertical: 11,
+    paddingVertical: 10,
     borderRadius: 12,
     borderWidth: 1,
     alignItems: "center",
   },
   secondaryBtnText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: "800",
   },
 });

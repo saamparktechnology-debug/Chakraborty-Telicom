@@ -31,6 +31,7 @@ function getTomorrowIso(): string {
 export default function DseFeatureScreen() {
   const theme = useAuthStore((s) => s.theme);
   const apiBaseUrl = useAuthStore((s) => s.apiBaseUrl);
+  const user = useAuthStore((s) => s.user);
   const isDark = theme === "dark";
   const [zoomImage, setZoomImage] = useState<{ uri: string; title: string } | null>(null);
 
@@ -49,6 +50,7 @@ export default function DseFeatureScreen() {
     retailers,
     customers,
     orders,
+    oneTimeOrders,
     eodCash,
     loading,
     submitting,
@@ -63,6 +65,7 @@ export default function DseFeatureScreen() {
     submitUpdateInvoice,
     submitCollectDue,
     submitCustomerDrop,
+    submitDeliverOneTimeOrder,
     submitOnboardParty,
   } = useDseWorkspace();
 
@@ -91,8 +94,10 @@ export default function DseFeatureScreen() {
   const [indentDate, setIndentDate] = useState<string>(getTomorrowIso);
 
   // Onboarding state
+  const dseConnectionType = user?.dseConnectionType || "BOTH";
+  const dseCategoryScope = user?.productCategoryScope || "BOTH";
   const [onboardRole, setOnboardRole] = useState<"RETAILER" | "CUSTOMER">(
-    "RETAILER",
+    dseConnectionType === "HOME" ? "CUSTOMER" : "RETAILER",
   );
   const [partyName, setPartyName] = useState("");
   const [partyShop, setPartyShop] = useState("");
@@ -244,6 +249,8 @@ export default function DseFeatureScreen() {
   const handleOnboardRoleChange = (nextRole: "RETAILER" | "CUSTOMER") => {
     resetOnboardInputs();
     setError(null);
+    if (dseConnectionType === "HOME" && nextRole === "RETAILER") return;
+    if (dseConnectionType === "RETAIL" && nextRole === "CUSTOMER") return;
     setOnboardRole(nextRole);
   };
 
@@ -431,13 +438,42 @@ export default function DseFeatureScreen() {
     );
   };
 
-  const TABS: Array<{ key: DseActiveTab; label: string }> = [
+  const ALL_TABS: Array<{ key: DseActiveTab; label: string }> = [
     { key: "BILLING", label: "⚡ Instant Bill & Due" },
-    { key: "DROPS", label: "🥛 B2C Milk Drop" },
+    {
+      key: "DROPS",
+      label:
+        oneTimeOrders.length > 0
+          ? `🥛 B2C Drops (${oneTimeOrders.length} Extra)`
+          : "🥛 B2C Milk Drop",
+    },
     { key: "INDENT", label: "📦 Next-Day Indent" },
     { key: "BEAT", label: "🚚 My Vehicle Stock" },
     { key: "ONBOARD", label: "＋ Onboard Party" },
   ];
+
+  const TABS = ALL_TABS.filter((t) => {
+    if (dseConnectionType === "HOME") {
+      return t.key !== "BILLING" && t.key !== "INDENT";
+    }
+    if (dseConnectionType === "RETAIL") {
+      return t.key !== "DROPS";
+    }
+    return true;
+  });
+
+  const connectionLabel =
+    dseConnectionType === "HOME"
+      ? "Home Beat"
+      : dseConnectionType === "RETAIL"
+        ? "Retail Beat"
+        : "Home & Retail";
+  const scopeLabel =
+    dseCategoryScope === "DAIRY"
+      ? "Dairy Only"
+      : dseCategoryScope === "BEVERAGES"
+        ? "Beverages Only"
+        : "Dairy & Beverages";
 
   const BILL_MODES: ReadonlyArray<readonly [BillMode, string]> = [
     ["SPOT_BILL", "Spot Bill"],
@@ -453,7 +489,7 @@ export default function DseFeatureScreen() {
     >
       <AppHeader
         roleBadge="DSE PORTAL"
-        subtitle="DSE Field Beat, Vehicle Stock & Instant Billing"
+        subtitle={`${connectionLabel} • ${scopeLabel}`}
       />
 
       {/* Horizontal Top Pill Tabs */}
@@ -1632,8 +1668,102 @@ export default function DseFeatureScreen() {
           </View>
         )}
 
-        {/* TAB 2: B2C HOUSEHOLD MILK DROPS */}
+        {/* TAB 2: B2C HOUSEHOLD MILK DROPS & 1-DAY EXTRA ORDERS */}
         {activeTab === "DROPS" && (
+          <>
+            {oneTimeOrders.length > 0 && (
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: cardBg,
+                    borderColor: "#F59E0B",
+                    borderWidth: 1.5,
+                    marginBottom: 14,
+                  },
+                ]}
+              >
+                <Text style={[styles.sectionLabel, { color: "#B45309" }]}>
+                  📦 Pending 1-Day Extra Household Orders ({oneTimeOrders.length})
+                </Text>
+                <Text
+                  style={{ fontSize: 11.5, color: textSecondary, marginBottom: 10 }}
+                >
+                  Households requested these one-time extra items (e.g., Curd,
+                  Paneer). Tap Deliver to deduct customer wallet &amp; your vehicle
+                  stock atomically.
+                </Text>
+                {oneTimeOrders.map((ord) => {
+                  const avail = getAvailableVehicleUnits(ord.productId);
+                  return (
+                    <View
+                      key={ord.id}
+                      style={[
+                        styles.customerDropCard,
+                        { backgroundColor: inputBg, borderColor: borderCol },
+                      ]}
+                    >
+                      {renderProductThumb(
+                        ord.productImageUrl,
+                        ord.productName,
+                        ord.productType,
+                      )}
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.prodName, { color: textPrimary }]}>
+                          {ord.customerName}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: "800",
+                            color: "#4F46E5",
+                            marginTop: 2,
+                          }}
+                        >
+                          {ord.productName} × {ord.quantity} (₹
+                          {ord.totalAmount.toFixed(2)})
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            color: textSecondary,
+                            marginTop: 2,
+                          }}
+                        >
+                          Date: {ord.deliveryDate} • Vehicle Stock: {avail} units
+                        </Text>
+                        {ord.notes ? (
+                          <Text
+                            style={{
+                              fontSize: 10.5,
+                              color: textSecondary,
+                              marginTop: 2,
+                            }}
+                          >
+                            Note: {ord.notes}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <TouchableOpacity
+                        disabled={submitting}
+                        onPress={() =>
+                          submitDeliverOneTimeOrder(ord.id, customerDropGst)
+                        }
+                        style={[
+                          styles.dropConfirmBtn,
+                          { backgroundColor: "#D97706" },
+                          submitting && { opacity: 0.6 },
+                        ]}
+                      >
+                        <Text style={styles.dropConfirmBtnText}>
+                          ✓ Deliver
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
           <View
             style={[
               styles.card,
@@ -1782,6 +1912,7 @@ export default function DseFeatureScreen() {
               );
             })}
           </View>
+          </>
         )}
 
         {/* TAB 3: NEXT-DAY INDENT */}
@@ -2647,5 +2778,18 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 11,
     fontWeight: "800",
+  },
+  dropConfirmBtn: {
+    backgroundColor: "#059669",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dropConfirmBtnText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "900",
   },
 });

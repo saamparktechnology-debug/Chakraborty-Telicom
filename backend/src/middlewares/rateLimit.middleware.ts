@@ -1,9 +1,8 @@
 import rateLimit from 'express-rate-limit';
 
 export const authRateLimiter = rateLimit({
-  windowMs: Number(process.env.AUTH_RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000,
-  max: Number(process.env.AUTH_RATE_LIMIT_MAX_ATTEMPTS) || 15,
-  skipSuccessfulRequests: true,
+  windowMs: 15 * 60 * 1000,
+  max: 15,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -14,8 +13,8 @@ export const authRateLimiter = rateLimit({
 });
 
 export const apiRateLimiter = rateLimit({
-  windowMs: Number(process.env.API_RATE_LIMIT_WINDOW_MS) || 60 * 1000,
-  max: Number(process.env.API_RATE_LIMIT_MAX_REQUESTS) || 180,
+  windowMs: 60 * 1000,
+  max: 180,
   standardHeaders: true,
   legacyHeaders: false,
   message: {

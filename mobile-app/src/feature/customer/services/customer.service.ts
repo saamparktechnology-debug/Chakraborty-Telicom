@@ -24,6 +24,12 @@ export const customerService = {
       : [];
     const rawBills: unknown[] = Array.isArray(root.bills) ? root.bills : [];
     const rawLedger: unknown[] = Array.isArray(root.ledger) ? root.ledger : [];
+    const rawOneTime: unknown[] = Array.isArray(root.oneTimeOrders)
+      ? root.oneTimeOrders
+      : [];
+    const rawCatalog: unknown[] = Array.isArray(root.catalogProducts)
+      ? root.catalogProducts
+      : [];
 
     return {
       customerId: String(custObj.id || customerId),
@@ -37,7 +43,9 @@ export const customerService = {
           id: String(sub.id || ""),
           productId: String(sub.productId || ""),
           productName: String(sub.productName || "Amul Milk Pouch"),
-          productImageUrl: sub.productImageUrl ? String(sub.productImageUrl) : null,
+          productImageUrl: sub.productImageUrl
+            ? String(sub.productImageUrl)
+            : null,
           customerPrice: toNum(sub.customerPrice, 28),
           gstPercentage: toNum(sub.gstPercentage, 0),
           dailyQty: toNum(sub.dailyQty, 1),
@@ -57,7 +65,9 @@ export const customerService = {
           id: String(del.id || ""),
           deliveryDate: String(del.deliveryDate || "").slice(0, 10),
           productName: String(del.productName || "Amul Milk"),
-          productImageUrl: del.productImageUrl ? String(del.productImageUrl) : null,
+          productImageUrl: del.productImageUrl
+            ? String(del.productImageUrl)
+            : null,
           deliveredQty: toNum(del.deliveredQty, 1),
           isGstBill: Boolean(del.isGstBill),
           gstPercentage: toNum(del.gstPercentage, 0),
@@ -94,6 +104,50 @@ export const customerService = {
           createdAt: String(entry.createdAt || ""),
         };
       }),
+      oneTimeOrders: rawOneTime.map((o) => {
+        const ord = (o ?? {}) as Record<string, unknown>;
+        return {
+          id: String(ord.id || ""),
+          customerId: String(ord.customerId || customerId),
+          productId: String(ord.productId || ""),
+          productName: String(ord.productName || "Amul Item"),
+          productType:
+            String(ord.productType || "DAIRY") === "BEVERAGES"
+              ? "BEVERAGES"
+              : "DAIRY",
+          productImageUrl: ord.productImageUrl
+            ? String(ord.productImageUrl)
+            : null,
+          deliveryDate: String(ord.deliveryDate || "").slice(0, 10),
+          quantity: toNum(ord.quantity, 1),
+          status:
+            (ord.status as "PENDING" | "DELIVERED" | "CANCELLED") || "PENDING",
+          unitPrice: toNum(ord.unitPrice, 0),
+          totalAmount: toNum(ord.totalAmount, 0),
+          notes: ord.notes ? String(ord.notes) : null,
+          deliveredAt: ord.deliveredAt ? String(ord.deliveredAt) : null,
+          createdAt: String(ord.createdAt || ""),
+        };
+      }),
+      catalogProducts: rawCatalog.map((p) => {
+        const prod = (p ?? {}) as Record<string, unknown>;
+        return {
+          id: String(prod.id || ""),
+          skuCode: String(prod.skuCode || ""),
+          name: String(prod.name || "Amul Product"),
+          category: String(prod.category || "Dairy"),
+          productType:
+            String(prod.productType || "DAIRY") === "BEVERAGES"
+              ? "BEVERAGES"
+              : "DAIRY",
+          unitType: String(prod.unitType || "Pouch"),
+          unitsPerCrate: toNum(prod.unitsPerCrate, 1),
+          customerPrice: toNum(prod.customerPrice, 0),
+          mrp: toNum(prod.mrp, 0),
+          gstPercentage: toNum(prod.gstPercentage, 0),
+          imageUrl: prod.imageUrl ? String(prod.imageUrl) : null,
+        };
+      }),
     };
   },
 
@@ -103,6 +157,28 @@ export const customerService = {
       skipDate,
       reason: "Customer toggled skip date in mobile app",
     });
+    return res.data;
+  },
+
+  async createOneTimeOrder(payload: {
+    productId: string;
+    deliveryDate: string;
+    quantity: number;
+    notes?: string;
+  }) {
+    const res = await apiClient.post(CUSTOMER_ENDPOINTS.ONE_TIME_ORDERS, {
+      productId: payload.productId,
+      deliveryDate: payload.deliveryDate,
+      quantity: payload.quantity,
+      notes: payload.notes?.trim() || undefined,
+    });
+    return res.data;
+  },
+
+  async cancelOneTimeOrder(orderId: string) {
+    const res = await apiClient.delete(
+      CUSTOMER_ENDPOINTS.CANCEL_ONE_TIME_ORDER(orderId),
+    );
     return res.data;
   },
 };

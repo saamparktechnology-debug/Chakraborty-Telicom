@@ -1,34 +1,25 @@
 {
   "expo": {
-    "name": "Amul",
+    "name": "Amul Party Distribution",
     "slug": "amul-party-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
     "scheme": "amulparty",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": false,
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
-    },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.amul.com"
+      "bundleIdentifier": "com.amulparty.distribution"
     },
     "android": {
-      "package": "com.amul.com",
-      "versionCode": 1,
+      "package": "com.amulparty.distribution",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#FFFFFF"
+        "backgroundColor": "#1e1b4b"
       }
     },
     "web": {
       "bundler": "metro",
-      "output": "single",
-      "favicon": "./assets/favicon.png"
+      "output": "single"
     },
     "plugins": [
       "expo-router",
@@ -46,9 +37,8 @@
         }
       },
       "eas": {
-        "projectId": "cf2f1b33-80f5-484a-bf90-cadd3230a722"
+        "projectId": "2b2d34b6-3c03-4a12-92a3-c437c3bd2219"
       }
-    },
-    "owner": "supriyo2811"
+    }
   }
 }

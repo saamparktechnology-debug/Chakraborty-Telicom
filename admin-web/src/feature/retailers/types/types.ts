@@ -1,3 +1,5 @@
+export type ProductCategoryScope = "DAIRY" | "BEVERAGES" | "BOTH";
+
 export interface RetailerShop {
   id: string;
   name: string;
@@ -6,6 +8,7 @@ export interface RetailerShop {
   address: string | null;
   assignedDseId: string | null;
   assignedDse?: { id: string; name: string; phone: string } | null;
+  productCategoryScope?: ProductCategoryScope;
   currentDue: string;
 }
 
@@ -36,6 +39,16 @@ export interface OnboardRetailerPayload {
   password: string;
   address: string;
   assignedDseId: string | null;
+  productCategoryScope?: ProductCategoryScope;
+}
+
+export interface UpdateRetailerPayload {
+  name: string;
+  shopName: string;
+  phone: string;
+  address: string;
+  assignedDseId: string | null;
+  productCategoryScope: ProductCategoryScope;
 }
 
 export interface CollectDuePayload {

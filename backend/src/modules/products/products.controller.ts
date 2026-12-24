@@ -25,7 +25,7 @@ export class ProductsController {
   async list(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const includeUnavailable = req.user?.role === "ADMIN";
-      const products = await productsService.listProducts(includeUnavailable);
+      const products = await productsService.listProducts(includeUnavailable, req.user);
       res.status(200).json({ success: true, products });
     } catch (error) {
       next(error);

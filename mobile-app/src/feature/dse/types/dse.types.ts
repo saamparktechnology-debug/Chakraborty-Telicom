@@ -5,6 +5,7 @@ export interface ProductItem {
   skuCode: string;
   name: string;
   category: string;
+  productType?: "DAIRY" | "BEVERAGES";
   unitType: string;
   unitLabel: string;
   unitsPerCrate: number;
@@ -16,6 +17,24 @@ export interface ProductItem {
   imageUrl?: string | null;
   imageFrontUrl?: string | null;
   isAvailable: boolean;
+}
+
+export interface DseOneTimeOrderItem {
+  id: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  customerAddress?: string | null;
+  productId: string;
+  productName: string;
+  productType: "DAIRY" | "BEVERAGES";
+  productImageUrl?: string | null;
+  deliveryDate: string;
+  quantity: number;
+  status: "PENDING" | "DELIVERED" | "CANCELLED";
+  unitPrice: number;
+  totalAmount: number;
+  notes?: string | null;
 }
 
 export interface DseVehicleStockRow {

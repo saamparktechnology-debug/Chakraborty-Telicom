@@ -19,8 +19,8 @@ export function WalletTopupModal({
   if (!customer) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-2xl">
+    <div className="fixed inset-0 z-[60] bg-slate-950/60 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl border border-slate-200 max-h-[90vh] overflow-y-auto max-w-md w-full p-6 space-y-4 shadow-2xl">
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-bold text-slate-900">
             + Top Up Prepaid Wallet — {customer.name}

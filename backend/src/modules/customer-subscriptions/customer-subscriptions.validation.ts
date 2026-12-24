@@ -28,3 +28,32 @@ export const sendPeriodicBillBodySchema = z.object({
   periodEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   isGstBill: z.boolean().default(false),
 });
+
+export const createOneTimeOrderBodySchema = z.object({
+  customerId: z.string().uuid().optional(),
+  productId: z.string().uuid("Valid product ID is required"),
+  deliveryDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Delivery date must be YYYY-MM-DD"),
+  quantity: z.coerce.number().int().min(1).max(100),
+  isGstBill: z.boolean().optional().default(false),
+  notes: z.string().trim().max(255).optional(),
+});
+
+export const listOneTimeOrdersQuerySchema = z.object({
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  status: z.enum(["PENDING", "DELIVERED", "CANCELLED"]).optional(),
+  customerId: z.string().uuid().optional(),
+});
+
+export const oneTimeOrderIdParamSchema = z.object({
+  id: z.string().uuid("Valid one-time order ID is required"),
+});
+
+export const deliverOneTimeOrderBodySchema = z.object({
+  isGstBill: z.boolean().optional().default(false),
+  notes: z.string().trim().max(255).optional(),
+});

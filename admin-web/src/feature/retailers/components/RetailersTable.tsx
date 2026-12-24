@@ -8,6 +8,7 @@ interface Props {
   retailers: RetailerShop[];
   onCollectDue: (retailer: RetailerShop) => void;
   onViewPassbook: (retailer: RetailerShop) => void;
+  onEditRetailer?: (retailer: RetailerShop) => void;
   onResetPassword?: (retailer: RetailerShop) => void;
 }
 
@@ -15,6 +16,7 @@ export function RetailersTable({
   retailers,
   onCollectDue,
   onViewPassbook,
+  onEditRetailer,
   onResetPassword,
 }: Props) {
   return (
@@ -34,7 +36,16 @@ export function RetailersTable({
             {retailers.map((r) => (
               <tr key={r.id} className="hover:bg-slate-50">
                 <td className="py-3 px-4">
-                  <div className="font-bold text-slate-900">{r.shopName || r.name}</div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-bold text-slate-900">{r.shopName || r.name}</span>
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
+                      {r.productCategoryScope === 'DAIRY'
+                        ? 'Dairy Only'
+                        : r.productCategoryScope === 'BEVERAGES'
+                          ? 'Beverages Only'
+                          : 'Dairy + Beverages'}
+                    </span>
+                  </div>
                   <div className="text-[11px] text-slate-500">
                     Prop: {r.name} • {r.address || 'Howrah'}
                   </div>
@@ -69,6 +80,15 @@ export function RetailersTable({
                   >
                     View Khata Passbook
                   </button>
+                  {onEditRetailer && (
+                    <button
+                      type="button"
+                      onClick={() => onEditRetailer(r)}
+                      className="px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold"
+                    >
+                      ✏️ Edit
+                    </button>
+                  )}
                   {onResetPassword && (
                     <button
                       type="button"
