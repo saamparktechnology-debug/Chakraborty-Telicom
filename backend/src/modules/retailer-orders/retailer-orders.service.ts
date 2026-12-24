@@ -4,6 +4,9 @@ import {
   LedgerEntryType,
   Role,
   StockMovementType,
+  DseConnectionType,
+  ProductCategoryScope,
+  ProductType,
 } from "@prisma/client";
 import { prisma } from "../../config/database";
 import { Money } from "../../config/money";

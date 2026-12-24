@@ -226,7 +226,6 @@ export class CustomerSubscriptionsService {
         unitType: p.unitType,
         unitsPerCrate: p.unitsPerCrate,
         customerPrice: p.customerPrice.toString(),
-        mrp: p.mrp.toString(),
         gstPercentage: Number(p.gstPercentage.toString()),
         imageUrl: p.imageFrontUrl || p.imageUrl || null,
       })),

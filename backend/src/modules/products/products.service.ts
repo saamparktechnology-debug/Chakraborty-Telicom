@@ -157,6 +157,7 @@ export class ProductsService {
       skuCode: string;
       name: string;
       category: string;
+      productType: ProductType;
       unitType: ProductUnitType;
       unitsPerCrate: number;
       purchasePrice: string | number;
