@@ -5,6 +5,7 @@ import {
   RetailerShop,
   DseOption,
   OnboardRetailerPayload,
+  UpdateRetailerPayload,
   CollectDuePayload,
   LedgerPassbookEntry,
 } from "../types/types";
@@ -81,6 +82,12 @@ export function useRetailers() {
     await loadRetailers();
   };
 
+  const handleUpdateRetailer = async (retailerId: string, payload: UpdateRetailerPayload) => {
+    await retailersService.updateRetailer(retailerId, payload);
+    setFeedback(`Updated retailer "${payload.shopName || payload.name}" (${payload.phone}).`);
+    await loadRetailers();
+  };
+
   const handleCollectDue = async (payload: CollectDuePayload) => {
     const res = await retailersService.collectStandaloneDue(payload);
     setCollectDueTarget(null);
@@ -132,6 +139,7 @@ export function useRetailers() {
     openPassbook,
     handleOpenPassbook: openPassbook,
     handleOnboardRetailer,
+    handleUpdateRetailer,
     handleCollectDue,
   };
 }

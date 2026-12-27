@@ -12,11 +12,54 @@ import {
   toggleSkipDayBodySchema,
   confirmDeliveryBodySchema,
   sendPeriodicBillBodySchema,
+  createOneTimeOrderBodySchema,
+  listOneTimeOrdersQuerySchema,
+  oneTimeOrderIdParamSchema,
+  deliverOneTimeOrderBodySchema,
 } from "./customer-subscriptions.validation";
 
 const router = Router();
 
 router.use(authenticate);
+
+// GET /api/customers/one-time-orders (Admin: all; DSE: assigned beat; Customer: own)
+router.get(
+  "/one-time-orders",
+  requireRoles(Role.ADMIN, Role.DSE, Role.CUSTOMER),
+  validateRequest({ query: listOneTimeOrdersQuerySchema }),
+  (req, res, next) =>
+    customerSubscriptionsController.listOneTimeOrders(req, res, next),
+);
+
+// POST /api/customers/one-time-orders (Customer, DSE, Admin places 1-day extra item order e.g. Curd)
+router.post(
+  "/one-time-orders",
+  requireRoles(Role.CUSTOMER, Role.DSE, Role.ADMIN),
+  validateRequest({ body: createOneTimeOrderBodySchema }),
+  (req, res, next) =>
+    customerSubscriptionsController.createOneTimeOrder(req, res, next),
+);
+
+// POST /api/customers/one-time-orders/:id/deliver (DSE or Admin fulfills 1-day order atomically)
+router.post(
+  "/one-time-orders/:id/deliver",
+  requireRoles(Role.ADMIN, Role.DSE),
+  validateRequest({
+    params: oneTimeOrderIdParamSchema,
+    body: deliverOneTimeOrderBodySchema,
+  }),
+  (req, res, next) =>
+    customerSubscriptionsController.deliverOneTimeOrder(req, res, next),
+);
+
+// DELETE /api/customers/one-time-orders/:id (Cancel pending 1-day order)
+router.delete(
+  "/one-time-orders/:id",
+  requireRoles(Role.CUSTOMER, Role.DSE, Role.ADMIN),
+  validateRequest({ params: oneTimeOrderIdParamSchema }),
+  (req, res, next) =>
+    customerSubscriptionsController.cancelOneTimeOrder(req, res, next),
+);
 
 // POST /api/customers/:id/wallet-topup (Admin only)
 router.post(

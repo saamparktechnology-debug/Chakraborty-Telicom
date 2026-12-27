@@ -9,6 +9,7 @@ interface Props {
   onTopUp: (customer: CustomerRecord) => void;
   onConfirmDrop: (customer: CustomerRecord) => void;
   onSendBill: (customer: CustomerRecord) => void;
+  onEditCustomer?: (customer: CustomerRecord) => void;
   onResetPassword?: (customer: CustomerRecord) => void;
 }
 
@@ -17,6 +18,7 @@ export function CustomersTable({
   onTopUp,
   onConfirmDrop,
   onSendBill,
+  onEditCustomer,
   onResetPassword,
 }: Props) {
   return (
@@ -96,6 +98,15 @@ export function CustomersTable({
                     >
                       Send PDF Bill
                     </button>
+                    {onEditCustomer && (
+                      <button
+                        type="button"
+                        onClick={() => onEditCustomer(c)}
+                        className="px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold"
+                      >
+                        ✏️ Edit
+                      </button>
+                    )}
                     {onResetPassword && (
                       <button
                         type="button"

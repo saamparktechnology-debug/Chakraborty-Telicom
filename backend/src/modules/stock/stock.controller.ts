@@ -15,6 +15,24 @@ export class StockController {
     }
   }
 
+  async getDseProfile(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const dateStr = req.query.date as string | undefined;
+      const data = await stockService.getDseProfile(
+        req.user!,
+        req.params.dseId,
+        dateStr,
+      );
+      res.status(200).json({ success: true, ...data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async addInward(
     req: Request,
     res: Response,
@@ -53,11 +71,11 @@ export class StockController {
     next: NextFunction,
   ): Promise<void> {
     try {
-      const returned = await stockService.returnStockFromDse(
+      const result = await stockService.returnStockFromDse(
         req.user!,
         req.body,
       );
-      res.status(200).json({ success: true, returned });
+      res.status(200).json({ success: true, ...result });
     } catch (error) {
       next(error);
     }

@@ -11,12 +11,34 @@ export class UsersController {
     }
   }
 
+  async updateUser(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const user = await usersService.updateUser(req.user!, req.params.id, req.body);
+      res.status(200).json({ success: true, user });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async resetUserPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const result = await usersService.resetUserPassword(
         req.user!,
         req.params.id,
         req.body.newPassword,
+      );
+      res.status(200).json({ success: true, ...result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async updateUserStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await usersService.updateUserStatus(
+        req.user!,
+        req.params.id,
+        req.body.isActive,
       );
       res.status(200).json({ success: true, ...result });
     } catch (error) {

@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
-import { Role } from "@prisma/client";
+import { DseConnectionType, ProductCategoryScope, Role } from "@prisma/client";
 import { env } from "../config/env";
 import { prisma } from "../config/database";
 import { AppError } from "./error.middleware";
@@ -11,6 +11,10 @@ export interface AuthenticatedUser {
   phone: string;
   name: string;
   shopName?: string | null;
+  dseConnectionType?: DseConnectionType;
+  homeConnectionRate?: string;
+  retailConnectionRate?: string;
+  productCategoryScope?: ProductCategoryScope;
 }
 
 declare global {
@@ -65,6 +69,10 @@ export async function authenticate(
         name: true,
         shopName: true,
         isActive: true,
+        dseConnectionType: true,
+        homeConnectionRate: true,
+        retailConnectionRate: true,
+        productCategoryScope: true,
       },
     });
 
@@ -85,6 +93,10 @@ export async function authenticate(
       phone: dbUser.phone,
       name: dbUser.name,
       shopName: dbUser.shopName,
+      dseConnectionType: dbUser.dseConnectionType,
+      homeConnectionRate: dbUser.homeConnectionRate?.toString() ?? "0.00",
+      retailConnectionRate: dbUser.retailConnectionRate?.toString() ?? "0.00",
+      productCategoryScope: dbUser.productCategoryScope,
     };
     next();
   } catch {

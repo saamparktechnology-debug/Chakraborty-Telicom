@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ProductUnitType } from "@prisma/client";
+import { ProductType, ProductUnitType } from "@prisma/client";
 
 export const productIdParamSchema = z.object({
   id: z.string().uuid("Invalid product ID"),
@@ -9,6 +9,7 @@ export const createProductBodySchema = z.object({
   skuCode: z.string().trim().min(2).max(64),
   name: z.string().trim().min(2).max(140),
   category: z.string().trim().min(2).max(64),
+  productType: z.nativeEnum(ProductType).default(ProductType.DAIRY),
   unitType: z.nativeEnum(ProductUnitType).default(ProductUnitType.Pouch),
   unitsPerCrate: z.coerce.number().int().min(1).max(1000).default(24),
   purchasePrice: z.union([z.string(), z.number()]).optional().default(0),

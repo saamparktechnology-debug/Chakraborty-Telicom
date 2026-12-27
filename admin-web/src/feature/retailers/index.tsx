@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRetailers } from './hooks/useRetailers';
+import { RetailerShop } from './types/types';
 import { RetailersTable } from './components/RetailersTable';
 import {
   OnboardRetailerModal,
@@ -31,6 +32,7 @@ export default function RetailersFeature() {
     passbookEntries,
     openPassbook,
     handleOnboardRetailer,
+    handleUpdateRetailer,
     handleCollectDue,
     feedback,
     setFeedback,
@@ -39,6 +41,7 @@ export default function RetailersFeature() {
   const [resetTarget, setResetTarget] = useState<ResetPasswordTarget | null>(
     null
   );
+  const [editingRetailer, setEditingRetailer] = useState<RetailerShop | null>(null);
 
   return (
     <div className="space-y-6">
@@ -110,6 +113,10 @@ export default function RetailersFeature() {
         retailers={retailers}
         onCollectDue={(r) => setCollectDueTarget(r)}
         onViewPassbook={openPassbook}
+        onEditRetailer={(r) => {
+          setEditingRetailer(r);
+          setIsOnboardOpen(true);
+        }}
         onResetPassword={(r) =>
           setResetTarget({
             id: r.id,
@@ -122,8 +129,13 @@ export default function RetailersFeature() {
 
       <OnboardRetailerModal
         isOpen={isOnboardOpen}
-        onClose={() => setIsOnboardOpen(false)}
+        editingRetailer={editingRetailer}
+        onClose={() => {
+          setIsOnboardOpen(false);
+          setEditingRetailer(null);
+        }}
         onSave={handleOnboardRetailer}
+        onUpdate={handleUpdateRetailer}
         dseOptions={dseOptions}
         currentUserRole={currentUserRole}
       />

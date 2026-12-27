@@ -6,6 +6,7 @@ interface BackendCustomerItem {
   name: string;
   phone: string;
   address: string | null;
+  assignedDseId?: string | null;
   assignedDse?: { id: string; name: string; phone: string } | null;
   walletBalance: string;
   subscriptions: Array<{
@@ -33,6 +34,7 @@ export const customersService = {
         name: c.name,
         phone: c.phone,
         address: c.address,
+        assignedDseId: c.assignedDseId || c.assignedDse?.id || null,
         assignedDseName: c.assignedDse ? c.assignedDse.name : 'Direct Admin',
         walletBalance: c.walletBalance,
         subscriptionSummary: sub

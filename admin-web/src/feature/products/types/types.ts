@@ -1,10 +1,12 @@
 export type ProductUnitType = "Pouch" | "Crate" | "Box" | "Kg";
+export type ProductType = "DAIRY" | "BEVERAGES";
 
 export interface ProductItem {
   id: string;
   skuCode: string;
   name: string;
   category: string;
+  productType?: ProductType;
   unitType: ProductUnitType;
   unitsPerCrate: number;
   purchasePrice: string;
@@ -24,6 +26,7 @@ export interface SaveProductPayload {
   skuCode: string;
   name: string;
   category: string;
+  productType?: ProductType;
   unitType: ProductUnitType;
   unitsPerCrate: number;
   purchasePrice: string;

@@ -4,6 +4,9 @@ import React, { useState } from 'react';
 import { useCustomers } from './hooks/useCustomers';
 import { CustomersTable } from './components/CustomersTable';
 import { WalletTopupModal } from './components/WalletTopupModal';
+import { EditCustomerModal } from './components/EditCustomerModal';
+import { OneTimeOrdersPanel } from './components/OneTimeOrdersPanel';
+import { CustomerRecord } from './types/types';
 import {
   ResetPasswordModal,
   ResetPasswordTarget,
@@ -18,12 +21,15 @@ export default function CustomersFeature() {
     handleConfirmDailyDrop,
     handleSendPeriodicBill,
     feedback,
+    setFeedback,
+    refresh,
   } = useCustomers();
 
   const [resetTarget, setResetTarget] = useState<ResetPasswordTarget | null>(
     null
   );
   const [resetMessage, setResetMessage] = useState<string | null>(null);
+  const [editTarget, setEditTarget] = useState<CustomerRecord | null>(null);
 
   return (
     <div className="space-y-6">
@@ -31,10 +37,10 @@ export default function CustomersFeature() {
         <div>
           <span className="text-xs font-mono text-indigo-600 font-semibold">/customers</span>
           <h1 className="text-2xl font-bold text-slate-900">
-            Customer Prepaid Wallet &amp; Periodic Billing Console
+            Customer Prepaid Wallet, 1-Day Extra Orders &amp; Billing Console
           </h1>
           <p className="text-xs text-slate-500">
-            Top up B2C household wallets, confirm daily subscription drops, reset passwords, and dispatch periodic PDF statements
+            Edit customer details, top up B2C household wallets, fulfill 1-day extra item orders (like Curd), confirm daily drops, and dispatch PDF bills
           </p>
         </div>
       </div>
@@ -42,23 +48,34 @@ export default function CustomersFeature() {
       {(feedback || resetMessage) && (
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center justify-between">
           <span>{resetMessage || feedback}</span>
-          {resetMessage && (
-            <button
-              type="button"
-              onClick={() => setResetMessage(null)}
-              className="text-emerald-700 font-bold"
-            >
-              ✕
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              setResetMessage(null);
+              setFeedback(null);
+            }}
+            className="text-emerald-700 font-bold"
+          >
+            ✕
+          </button>
         </div>
       )}
+
+      {/* 1-Day Extra Household Orders Panel */}
+      <OneTimeOrdersPanel
+        customers={customers}
+        onOrderUpdated={(msg) => {
+          setFeedback(msg);
+          refresh();
+        }}
+      />
 
       <CustomersTable
         customers={customers}
         onTopUp={(c) => setTopupTarget(c)}
         onConfirmDrop={handleConfirmDailyDrop}
         onSendBill={handleSendPeriodicBill}
+        onEditCustomer={(c) => setEditTarget(c)}
         onResetPassword={(c) =>
           setResetTarget({
             id: c.id,
@@ -73,6 +90,15 @@ export default function CustomersFeature() {
         customer={topupTarget}
         onClose={() => setTopupTarget(null)}
         onConfirm={handleTopUpWallet}
+      />
+
+      <EditCustomerModal
+        customer={editTarget}
+        onClose={() => setEditTarget(null)}
+        onSaved={(msg) => {
+          setFeedback(msg);
+          refresh();
+        }}
       />
 
       <ResetPasswordModal

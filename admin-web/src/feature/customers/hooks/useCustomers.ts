@@ -89,5 +89,6 @@ export function useCustomers() {
     handleTopUpWallet,
     handleConfirmDailyDrop,
     handleSendPeriodicBill,
+    refresh: loadCustomers,
   };
 }

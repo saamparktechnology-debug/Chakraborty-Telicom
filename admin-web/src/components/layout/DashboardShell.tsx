@@ -33,7 +33,7 @@ const NAV_ITEMS: NavItem[] = [
     label: "2. Product Palette",
     href: "/products",
     badge: "/products",
-    allowedRoles: ["ADMIN", "DSE", "RETAILER"],
+    allowedRoles: ["ADMIN", "DSE", "RETAILER", "CUSTOMER"],
   },
   {
     label: "3. DSE Management",
@@ -58,6 +58,12 @@ const NAV_ITEMS: NavItem[] = [
     href: "/customers",
     badge: "/customers",
     allowedRoles: ["ADMIN", "DSE", "CUSTOMER"],
+  },
+  {
+    label: "7. Add Stock",
+    href: "/add-stock",
+    badge: "/add-stock",
+    allowedRoles: ["ADMIN"],
   },
 ];
 

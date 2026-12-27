@@ -3,6 +3,7 @@ import {
   OrderStatus,
   SubscriptionStatus,
   LedgerEntryType,
+  OneTimeOrderStatus,
 } from "@prisma/client";
 import { prisma } from "../../config/database";
 import { Money } from "../../config/money";
@@ -23,6 +24,7 @@ export class AnalyticsService {
       subscriptions,
       skipDays,
       ledgerEntries,
+      oneTimeOrdersForOverview,
     ] = await Promise.all([
       prisma.product.findMany({ orderBy: { name: "asc" } }),
       prisma.user.findMany({ where: { isActive: true } }),
@@ -54,6 +56,12 @@ export class AnalyticsService {
         },
         orderBy: { createdAt: "desc" },
         take: 100,
+      }),
+      prisma.customerOneTimeOrder.findMany({
+        where: {
+          deliveryDate: targetDateObj,
+          status: OneTimeOrderStatus.PENDING,
+        },
       }),
     ]);
 
@@ -189,9 +197,16 @@ export class AnalyticsService {
         }
       }
 
+      let oneTimeOrderQty = 0;
+      for (const oto of oneTimeOrdersForOverview) {
+        if (oto.productId === prod.id) {
+          oneTimeOrderQty += oto.quantity;
+        }
+      }
+
       const totalUnitsNeeded = Math.max(
         0,
-        indentedQty + activeSubQty - skippedQty,
+        indentedQty + activeSubQty - skippedQty + oneTimeOrderQty,
       );
       const crates = Math.floor(
         totalUnitsNeeded / Math.max(1, prod.unitsPerCrate),
@@ -227,6 +242,7 @@ export class AnalyticsService {
         indentedQty,
         activeSubQty,
         skippedQty,
+        oneTimeOrderQty,
         totalUnitsNeeded,
         crates,
         loose,
@@ -280,6 +296,7 @@ export class AnalyticsService {
       products,
       indentedOrdersForLoading,
       skipDaysForLoading,
+      oneTimeOrdersForLoading,
     ] = await Promise.all([
       prisma.retailerOrder.findMany({
         where: { status: OrderStatus.DELIVERED, billedAt: { gte: todayStart } },
@@ -317,6 +334,12 @@ export class AnalyticsService {
       }),
       prisma.customerSkipDay.findMany({
         where: { skipDate: targetLoadingDate },
+      }),
+      prisma.customerOneTimeOrder.findMany({
+        where: {
+          deliveryDate: targetLoadingDate,
+          status: OneTimeOrderStatus.PENDING,
+        },
       }),
     ]);
 
@@ -375,9 +398,16 @@ export class AnalyticsService {
         }
       }
 
+      let oneTimeOrderQty = 0;
+      for (const oto of oneTimeOrdersForLoading) {
+        if (oto.productId === product.id) {
+          oneTimeOrderQty += oto.quantity;
+        }
+      }
+
       const totalUnitsNeeded = Math.max(
         0,
-        indentedQty + activeSubQty - skippedQty,
+        indentedQty + activeSubQty - skippedQty + oneTimeOrderQty,
       );
       const crates = Math.floor(totalUnitsNeeded / product.unitsPerCrate);
       const looseUnits = totalUnitsNeeded % product.unitsPerCrate;
@@ -391,6 +421,7 @@ export class AnalyticsService {
         indentedQty,
         activeSubQty,
         skippedQty,
+        oneTimeOrderQty,
         totalUnitsNeeded,
         crates,
         looseUnits,

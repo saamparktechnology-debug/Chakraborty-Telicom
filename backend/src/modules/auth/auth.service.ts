@@ -154,6 +154,10 @@ export class AuthService {
       phone: user.phone,
       name: user.name,
       shopName: user.shopName,
+      dseConnectionType: user.dseConnectionType,
+      homeConnectionRate: user.homeConnectionRate?.toString() ?? "0.00",
+      retailConnectionRate: user.retailConnectionRate?.toString() ?? "0.00",
+      productCategoryScope: user.productCategoryScope,
     };
 
     const token = jwt.sign(payload, env.JWT_ACCESS_SECRET, {
@@ -399,6 +403,10 @@ export class AuthService {
       phone: session.user.phone,
       name: session.user.name,
       shopName: session.user.shopName,
+      dseConnectionType: session.user.dseConnectionType,
+      homeConnectionRate: session.user.homeConnectionRate?.toString() ?? "0.00",
+      retailConnectionRate: session.user.retailConnectionRate?.toString() ?? "0.00",
+      productCategoryScope: session.user.productCategoryScope,
     };
 
     const token = jwt.sign(payload, env.JWT_ACCESS_SECRET, {
