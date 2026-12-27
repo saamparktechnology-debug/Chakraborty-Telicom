@@ -1,0 +1,9 @@
+*.zip
+*.apk
+*.aab
+*.jks
+credentials.json
+node_modules/
+.expo/
+android/
+ios/
