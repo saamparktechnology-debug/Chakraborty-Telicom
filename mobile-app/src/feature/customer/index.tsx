@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Image,
+  TextInput,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AppHeader } from "../../components/AppHeader";
@@ -47,11 +48,64 @@ export default function CustomerFeatureScreen() {
     togglingDate,
     error,
     feedback,
+    oneTimeOrders,
+    catalogProducts,
+    submittingExtra,
+    cancellingOrderId,
     refresh,
     handleToggleSkipDate,
+    handleCreateOneTimeOrder,
+    handleCancelOneTimeOrder,
   } = useCustomerSubscription();
 
   const activeSub = subscriptions[0] || null;
+
+  const getOffsetIso = (days: number) =>
+    new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  const [extraProductId, setExtraProductId] = useState<string>("");
+  const [extraDate, setExtraDate] = useState<string>(() => getOffsetIso(1));
+  const [extraQty, setExtraQty] = useState<number>(1);
+  const [extraNotes, setExtraNotes] = useState<string>("");
+  const [productSearch, setProductSearch] = useState<string>("");
+  const [productTypeFilter, setProductTypeFilter] = useState<
+    "ALL" | "DAIRY" | "BEVERAGES"
+  >("ALL");
+
+  const filteredCatalogProducts = catalogProducts.filter((p) => {
+    if (productTypeFilter !== "ALL" && p.productType !== productTypeFilter) {
+      return false;
+    }
+    const q = productSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      p.name.toLowerCase().includes(q) ||
+      p.category.toLowerCase().includes(q) ||
+      p.skuCode.toLowerCase().includes(q)
+    );
+  });
+
+  const selectedExtraProduct =
+    catalogProducts.find((c) => c.id === extraProductId) ||
+    catalogProducts[0] ||
+    null;
+
+  const pendingExtraCount = oneTimeOrders.filter(
+    (o) => o.status === "PENDING",
+  ).length;
+
+  const onSubmitExtraOrder = async () => {
+    if (!selectedExtraProduct) return;
+    const ok = await handleCreateOneTimeOrder({
+      productId: selectedExtraProduct.id,
+      deliveryDate: extraDate.trim() || getOffsetIso(1),
+      quantity: Math.max(1, extraQty),
+      notes: extraNotes,
+    });
+    if (ok) {
+      setExtraQty(1);
+      setExtraNotes("");
+    }
+  };
 
   const handleDownloadBillPdf = async (bill: CustomerMonthlyBillItem) => {
     const html = `
@@ -153,11 +207,22 @@ export default function CustomerFeatureScreen() {
             )}
           </View>
 
-          {/* 4 Navigation Tabs */}
-          <View style={styles.tabRow}>
+          {/* 5 Navigation Tabs */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.tabRow}
+          >
             {(
               [
                 ["CALENDAR", "Skip Calendar"],
+                ["PRODUCTS", `🛒 Products (${catalogProducts.length})`],
+                [
+                  "EXTRA",
+                  pendingExtraCount > 0
+                    ? `＋ Extra 1-Day (${pendingExtraCount})`
+                    : "＋ Extra 1-Day",
+                ],
                 ["DELIVERIES", `Drops (${deliveries.length})`],
                 ["BILLS", `Bills (${bills.length})`],
                 ["PASSBOOK", "Wallet Log"],
@@ -190,7 +255,7 @@ export default function CustomerFeatureScreen() {
                 </TouchableOpacity>
               );
             })}
-          </View>
+          </ScrollView>
 
           {error ? (
             <View style={styles.errorBanner}>
@@ -290,6 +355,654 @@ export default function CustomerFeatureScreen() {
           )}
 
           {/* TAB 2: DAILY MILK DELIVERIES */}
+          {/* TAB 1A: ALL COMPANY PRODUCTS CATALOG FOR HOUSEHOLDS */}
+          {!loading && activeTab === "PRODUCTS" && (
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: cardBg, borderColor: borderCol },
+              ]}
+            >
+              <Text style={[styles.cardTitle, { color: textPrimary }]}>
+                🛒 All Amul Products ({filteredCatalogProducts.length})
+              </Text>
+              <Text
+                style={{ fontSize: 12, color: textSecondary, marginBottom: 10 }}
+              >
+                Browse all products available from the company. Tap any image to
+                zoom, or tap &ldquo;Order 1-Day&rdquo; to add it to a single
+                day&apos;s delivery.
+              </Text>
+
+              <TextInput
+                value={productSearch}
+                onChangeText={setProductSearch}
+                placeholder="Search milk, curd, paneer, butter, lassi..."
+                placeholderTextColor={textSecondary}
+                style={[
+                  styles.textInput,
+                  {
+                    color: textPrimary,
+                    borderColor: borderCol,
+                    backgroundColor: isDark ? "#0F172A" : "#F8FAFC",
+                    marginBottom: 10,
+                  },
+                ]}
+              />
+
+              <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+                {(
+                  [
+                    ["ALL", "All"],
+                    ["DAIRY", "Dairy"],
+                    ["BEVERAGES", "Beverages"],
+                  ] as const
+                ).map(([key, label]) => {
+                  const sel = productTypeFilter === key;
+                  return (
+                    <TouchableOpacity
+                      key={key}
+                      onPress={() => setProductTypeFilter(key)}
+                      style={[
+                        styles.quickDateBtn,
+                        sel
+                          ? { backgroundColor: "#4F46E5", borderColor: "#4F46E5" }
+                          : { borderColor: borderCol },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: "800",
+                          color: sel ? "#FFFFFF" : textPrimary,
+                        }}
+                      >
+                        {label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {filteredCatalogProducts.length === 0 ? (
+                <Text style={{ fontSize: 12, color: textSecondary }}>
+                  No matching products found.
+                </Text>
+              ) : (
+                <View style={{ gap: 10 }}>
+                  {filteredCatalogProducts.map((prod) => {
+                    const thumbUri = resolveImageUrl(prod.imageUrl);
+                    const hasMrp =
+                      typeof prod.mrp === "number" &&
+                      prod.mrp > prod.customerPrice;
+                    return (
+                      <View
+                        key={prod.id}
+                        style={[
+                          styles.extraProdRow,
+                          {
+                            borderColor: borderCol,
+                            backgroundColor: isDark ? "#0F172A" : "#F8FAFC",
+                          },
+                        ]}
+                      >
+                        <TouchableOpacity
+                          activeOpacity={0.85}
+                          disabled={!thumbUri}
+                          onPress={() =>
+                            thumbUri &&
+                            setZoomImage({ uri: thumbUri, title: prod.name })
+                          }
+                          style={[
+                            styles.catalogProdImgBox,
+                            { borderColor: borderCol },
+                          ]}
+                        >
+                          {thumbUri ? (
+                            <Image
+                              source={{ uri: thumbUri }}
+                              style={styles.prodImgFull}
+                              resizeMode="contain"
+                            />
+                          ) : (
+                            <Text
+                              style={{
+                                fontSize: 10,
+                                fontWeight: "900",
+                                color: "#4F46E5",
+                              }}
+                            >
+                              {prod.productType === "BEVERAGES"
+                                ? "BEV"
+                                : "DAIRY"}
+                            </Text>
+                          )}
+                        </TouchableOpacity>
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={{
+                              fontSize: 14,
+                              fontWeight: "800",
+                              color: textPrimary,
+                            }}
+                          >
+                            {prod.name}
+                          </Text>
+                          <Text
+                            style={{
+                              fontSize: 11,
+                              color: textSecondary,
+                              marginTop: 2,
+                            }}
+                          >
+                            {prod.category} • {prod.productType} •{" "}
+                            {prod.unitType}
+                          </Text>
+                          <View
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "center",
+                              gap: 8,
+                              marginTop: 4,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 14,
+                                fontWeight: "900",
+                                color: "#059669",
+                              }}
+                            >
+                              ₹{prod.customerPrice.toFixed(2)}
+                            </Text>
+                            {hasMrp ? (
+                              <Text
+                                style={{
+                                  fontSize: 11,
+                                  color: textSecondary,
+                                  textDecorationLine: "line-through",
+                                }}
+                              >
+                                MRP ₹{(prod.mrp || 0).toFixed(2)}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <TouchableOpacity
+                            onPress={() => {
+                              setExtraProductId(prod.id);
+                              setExtraQty(1);
+                              setActiveTab("EXTRA");
+                            }}
+                            style={styles.orderOneDayBtn}
+                          >
+                            <Text style={styles.orderOneDayBtnText}>
+                              ＋ Order for 1 Day
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+          )}
+
+          {/* TAB 1B: 1-DAY EXTRA ITEM ORDER (e.g., Curd, Paneer, Lassi) */}
+          {!loading && activeTab === "EXTRA" && (
+            <View style={{ gap: 14 }}>
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: cardBg, borderColor: borderCol },
+                ]}
+              >
+                <Text style={[styles.cardTitle, { color: textPrimary }]}>
+                  ＋ Order Extra Item (1-Day Only)
+                </Text>
+                <Text
+                  style={{ fontSize: 12, color: textSecondary, marginBottom: 12 }}
+                >
+                  Want Curd, Paneer, Butter, or extra Milk just for one day?
+                  Place a 1-day request here — it will not change your regular
+                  daily subscription. Your wallet is deducted only when the DSE
+                  delivers it.
+                </Text>
+
+                {/* Delivery Date Quick Pills */}
+                <Text
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: "800",
+                    color: textPrimary,
+                    marginBottom: 6,
+                  }}
+                >
+                  1. Select Delivery Date
+                </Text>
+                <View style={{ flexDirection: "row", gap: 8, marginBottom: 8 }}>
+                  {[
+                    { label: "Today", date: getOffsetIso(0) },
+                    { label: "Tomorrow", date: getOffsetIso(1) },
+                    { label: "Day After", date: getOffsetIso(2) },
+                  ].map((opt) => {
+                    const sel = extraDate === opt.date;
+                    return (
+                      <TouchableOpacity
+                        key={opt.label}
+                        onPress={() => setExtraDate(opt.date)}
+                        style={[
+                          styles.quickDateBtn,
+                          sel
+                            ? { backgroundColor: "#4F46E5", borderColor: "#4F46E5" }
+                            : { borderColor: borderCol },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: "800",
+                            color: sel ? "#FFFFFF" : textPrimary,
+                          }}
+                        >
+                          {opt.label}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 9.5,
+                            color: sel ? "#E0E7FF" : textSecondary,
+                          }}
+                        >
+                          {opt.date.slice(5)}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <TextInput
+                  value={extraDate}
+                  onChangeText={setExtraDate}
+                  placeholder="YYYY-MM-DD"
+                  placeholderTextColor={textSecondary}
+                  style={[
+                    styles.textInput,
+                    {
+                      color: textPrimary,
+                      borderColor: borderCol,
+                      backgroundColor: isDark ? "#0F172A" : "#F8FAFC",
+                      marginBottom: 12,
+                    },
+                  ]}
+                />
+
+                {/* Product Selector */}
+                <Text
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: "800",
+                    color: textPrimary,
+                    marginBottom: 6,
+                  }}
+                >
+                  2. Choose Item
+                </Text>
+                {catalogProducts.length === 0 ? (
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      color: textSecondary,
+                      marginBottom: 12,
+                    }}
+                  >
+                    No catalog products available right now.
+                  </Text>
+                ) : (
+                  <View style={{ gap: 8, marginBottom: 14 }}>
+                    {catalogProducts.map((prod) => {
+                      const isSelected = selectedExtraProduct?.id === prod.id;
+                      const thumbUri = resolveImageUrl(prod.imageUrl);
+                      return (
+                        <TouchableOpacity
+                          key={prod.id}
+                          activeOpacity={0.85}
+                          onPress={() => setExtraProductId(prod.id)}
+                          style={[
+                            styles.extraProdRow,
+                            {
+                              borderColor: isSelected ? "#4F46E5" : borderCol,
+                              backgroundColor: isSelected
+                                ? isDark
+                                  ? "#1E1B4B"
+                                  : "#EEF2FF"
+                                : isDark
+                                  ? "#0F172A"
+                                  : "#F8FAFC",
+                            },
+                          ]}
+                        >
+                          <TouchableOpacity
+                            activeOpacity={0.85}
+                            disabled={!thumbUri}
+                            onPress={() =>
+                              thumbUri &&
+                              setZoomImage({ uri: thumbUri, title: prod.name })
+                            }
+                            style={[
+                              styles.extraProdImgBox,
+                              { borderColor: borderCol },
+                            ]}
+                          >
+                            {thumbUri ? (
+                              <Image
+                                source={{ uri: thumbUri }}
+                                style={styles.prodImgFull}
+                                resizeMode="contain"
+                              />
+                            ) : (
+                              <Text
+                                style={{
+                                  fontSize: 10,
+                                  fontWeight: "900",
+                                  color: "#4F46E5",
+                                }}
+                              >
+                                {prod.productType === "BEVERAGES"
+                                  ? "BEV"
+                                  : "DAIRY"}
+                              </Text>
+                            )}
+                          </TouchableOpacity>
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              style={{
+                                fontSize: 13.5,
+                                fontWeight: "800",
+                                color: textPrimary,
+                              }}
+                            >
+                              {prod.name}
+                            </Text>
+                            <Text
+                              style={{
+                                fontSize: 11,
+                                color: textSecondary,
+                                marginTop: 2,
+                              }}
+                            >
+                              {prod.productType} • {prod.unitType}
+                            </Text>
+                            <Text
+                              style={{
+                                fontSize: 13,
+                                fontWeight: "900",
+                                color: "#4F46E5",
+                                marginTop: 4,
+                              }}
+                            >
+                              ₹{prod.customerPrice.toFixed(2)} / unit
+                            </Text>
+                          </View>
+                          <View
+                            style={[
+                              styles.radioCircle,
+                              {
+                                borderColor: isSelected
+                                  ? "#4F46E5"
+                                  : textSecondary,
+                              },
+                            ]}
+                          >
+                            {isSelected ? (
+                              <View style={styles.radioDot} />
+                            ) : null}
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                )}
+
+                {/* Quantity & Note */}
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    marginBottom: 12,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: "800",
+                      color: textPrimary,
+                    }}
+                  >
+                    3. Quantity
+                  </Text>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 12,
+                    }}
+                  >
+                    <TouchableOpacity
+                      onPress={() => setExtraQty((q) => Math.max(1, q - 1))}
+                      style={[styles.qtyStepBtn, { borderColor: borderCol }]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 18,
+                          fontWeight: "900",
+                          color: textPrimary,
+                        }}
+                      >
+                        −
+                      </Text>
+                    </TouchableOpacity>
+                    <Text
+                      style={{
+                        fontSize: 16,
+                        fontWeight: "900",
+                        color: textPrimary,
+                        minWidth: 26,
+                        textAlign: "center",
+                      }}
+                    >
+                      {extraQty}
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() => setExtraQty((q) => Math.min(50, q + 1))}
+                      style={[styles.qtyStepBtn, { borderColor: borderCol }]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 18,
+                          fontWeight: "900",
+                          color: textPrimary,
+                        }}
+                      >
+                        ＋
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <TextInput
+                  value={extraNotes}
+                  onChangeText={setExtraNotes}
+                  placeholder="Optional note (e.g. Morning drop with milk)"
+                  placeholderTextColor={textSecondary}
+                  style={[
+                    styles.textInput,
+                    {
+                      color: textPrimary,
+                      borderColor: borderCol,
+                      backgroundColor: isDark ? "#0F172A" : "#F8FAFC",
+                      marginBottom: 14,
+                    },
+                  ]}
+                />
+
+                <TouchableOpacity
+                  disabled={submittingExtra || !selectedExtraProduct}
+                  onPress={onSubmitExtraOrder}
+                  style={[
+                    styles.primaryBtn,
+                    (submittingExtra || !selectedExtraProduct) && {
+                      opacity: 0.6,
+                    },
+                  ]}
+                >
+                  <Text style={styles.primaryBtnText}>
+                    {submittingExtra
+                      ? "Placing 1-Day Order..."
+                      : `Place 1-Day Order • ₹${((selectedExtraProduct?.customerPrice || 0) * extraQty).toFixed(2)}`}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* My 1-Day Extra Orders List */}
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: cardBg, borderColor: borderCol },
+                ]}
+              >
+                <Text style={[styles.cardTitle, { color: textPrimary }]}>
+                  My 1-Day Extra Orders ({oneTimeOrders.length})
+                </Text>
+                {oneTimeOrders.length === 0 ? (
+                  <Text style={{ fontSize: 12, color: textSecondary }}>
+                    No 1-day extra orders placed yet.
+                  </Text>
+                ) : (
+                  oneTimeOrders.map((ord) => {
+                    const uri = resolveImageUrl(ord.productImageUrl);
+                    const isPending = ord.status === "PENDING";
+                    const isDelivered = ord.status === "DELIVERED";
+                    return (
+                      <View
+                        key={ord.id}
+                        style={[
+                          styles.rowItem,
+                          { borderBottomColor: borderCol },
+                        ]}
+                      >
+                        {uri ? (
+                          <TouchableOpacity
+                            activeOpacity={0.85}
+                            onPress={() =>
+                              setZoomImage({ uri, title: ord.productName })
+                            }
+                            style={[
+                              styles.deliveryProdImgBox,
+                              { borderColor: borderCol },
+                            ]}
+                          >
+                            <Image
+                              source={{ uri }}
+                              style={styles.prodImgFull}
+                              resizeMode="contain"
+                            />
+                          </TouchableOpacity>
+                        ) : null}
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={{
+                              fontSize: 13.5,
+                              fontWeight: "800",
+                              color: textPrimary,
+                            }}
+                          >
+                            {ord.productName} × {ord.quantity}
+                          </Text>
+                          <Text
+                            style={{
+                              fontSize: 11.5,
+                              color: textSecondary,
+                              marginTop: 2,
+                            }}
+                          >
+                            Date: {ord.deliveryDate} • ₹
+                            {ord.totalAmount.toFixed(2)}
+                          </Text>
+                          {ord.notes ? (
+                            <Text
+                              style={{
+                                fontSize: 11,
+                                color: textSecondary,
+                                marginTop: 2,
+                              }}
+                            >
+                              {ord.notes}
+                            </Text>
+                          ) : null}
+                          <View
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "center",
+                              gap: 8,
+                              marginTop: 6,
+                            }}
+                          >
+                            <View
+                              style={[
+                                styles.statusPill,
+                                {
+                                  backgroundColor: isDelivered
+                                    ? "#D1FAE5"
+                                    : isPending
+                                      ? "#FEF3C7"
+                                      : "#FEE2E2",
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: 10,
+                                  fontWeight: "800",
+                                  color: isDelivered
+                                    ? "#065F46"
+                                    : isPending
+                                      ? "#92400E"
+                                      : "#991B1B",
+                                }}
+                              >
+                                {ord.status}
+                              </Text>
+                            </View>
+                            {isPending ? (
+                              <TouchableOpacity
+                                disabled={cancellingOrderId === ord.id}
+                                onPress={() => handleCancelOneTimeOrder(ord.id)}
+                                style={styles.cancelSmallBtn}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 10.5,
+                                    fontWeight: "800",
+                                    color: "#B91C1C",
+                                  }}
+                                >
+                                  {cancellingOrderId === ord.id
+                                    ? "Cancelling..."
+                                    : "Cancel"}
+                                </Text>
+                              </TouchableOpacity>
+                            ) : null}
+                          </View>
+                        </View>
+                      </View>
+                    );
+                  })
+                )}
+              </View>
+            </View>
+          )}
+
           {!loading && activeTab === "DELIVERIES" && (
             <View
               style={[
@@ -632,7 +1345,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   tabBtn: {
-    flex: 1,
+    paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 12,
     alignItems: "center",
@@ -707,6 +1420,110 @@ const styles = StyleSheet.create({
   feedbackText: {
     color: "#047857",
     fontSize: 12,
+    fontWeight: "800",
+  },
+  quickDateBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 8,
+    alignItems: "center",
+  },
+  textInput: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  extraProdRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 10,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    gap: 10,
+  },
+  extraProdImgBox: {
+    width: 72,
+    height: 72,
+    borderRadius: 12,
+    borderWidth: 1,
+    backgroundColor: "#FFFFFF",
+    padding: 4,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  radioCircle: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  radioDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: "#4F46E5",
+  },
+  qtyStepBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  primaryBtn: {
+    backgroundColor: "#4F46E5",
+    paddingVertical: 13,
+    borderRadius: 14,
+    alignItems: "center",
+  },
+  primaryBtnText: {
+    color: "#FFFFFF",
+    fontSize: 13.5,
+    fontWeight: "900",
+  },
+  statusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  cancelSmallBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: "#FEF2F2",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+  },
+  catalogProdImgBox: {
+    width: 96,
+    height: 96,
+    borderRadius: 14,
+    borderWidth: 1,
+    backgroundColor: "#FFFFFF",
+    padding: 5,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  orderOneDayBtn: {
+    marginTop: 8,
+    alignSelf: "flex-start",
+    backgroundColor: "#4F46E5",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 9,
+  },
+  orderOneDayBtnText: {
+    color: "#FFFFFF",
+    fontSize: 11,
     fontWeight: "800",
   },
 });

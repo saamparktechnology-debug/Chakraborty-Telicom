@@ -1,4 +1,10 @@
-export type CustomerTab = "CALENDAR" | "DELIVERIES" | "BILLS" | "PASSBOOK";
+export type CustomerTab =
+  | "CALENDAR"
+  | "PRODUCTS"
+  | "EXTRA"
+  | "DELIVERIES"
+  | "BILLS"
+  | "PASSBOOK";
 
 export interface CustomerSubscriptionItem {
   id: string;
@@ -48,6 +54,37 @@ export interface CustomerLedgerItem {
   createdAt: string;
 }
 
+export interface CustomerOneTimeOrderItem {
+  id: string;
+  customerId: string;
+  productId: string;
+  productName: string;
+  productType: "DAIRY" | "BEVERAGES";
+  productImageUrl?: string | null;
+  deliveryDate: string;
+  quantity: number;
+  status: "PENDING" | "DELIVERED" | "CANCELLED";
+  unitPrice: number;
+  totalAmount: number;
+  notes: string | null;
+  deliveredAt: string | null;
+  createdAt: string;
+}
+
+export interface CustomerCatalogProduct {
+  id: string;
+  skuCode: string;
+  name: string;
+  category: string;
+  productType: "DAIRY" | "BEVERAGES";
+  unitType: string;
+  unitsPerCrate?: number;
+  customerPrice: number;
+  mrp?: number;
+  gstPercentage?: number;
+  imageUrl?: string | null;
+}
+
 export interface CustomerDashboardResponse {
   customerId: string;
   name: string;
@@ -59,4 +96,6 @@ export interface CustomerDashboardResponse {
   deliveries: CustomerDeliveryItem[];
   bills: CustomerMonthlyBillItem[];
   ledger: CustomerLedgerItem[];
+  oneTimeOrders: CustomerOneTimeOrderItem[];
+  catalogProducts: CustomerCatalogProduct[];
 }

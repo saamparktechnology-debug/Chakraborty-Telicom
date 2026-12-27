@@ -9,6 +9,9 @@ export const DSE_ENDPOINTS = {
   SPOT_BILL: "/retailer-orders/spot-bill",
   COLLECT_DUE: "/retailer-orders/collect-due",
   CONFIRM_CUSTOMER_DELIVERY: "/customers/deliveries/confirm",
+  ONE_TIME_ORDERS: "/customers/one-time-orders",
+  DELIVER_ONE_TIME_ORDER: (orderId: string) =>
+    `/customers/one-time-orders/${orderId}/deliver`,
   ONBOARD_USER: "/users/onboard",
   STOCK_OVERVIEW: "/stock/overview",
   EOD_CASH: "/stock/eod-cash",

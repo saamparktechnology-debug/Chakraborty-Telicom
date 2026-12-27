@@ -4,6 +4,8 @@ import * as SecureStore from 'expo-secure-store';
 
 export type UserRole = 'ADMIN' | 'DSE' | 'RETAILER' | 'CUSTOMER';
 export type MobileRole = UserRole;
+export type DseConnectionType = 'HOME' | 'RETAIL' | 'BOTH';
+export type ProductCategoryScope = 'DAIRY' | 'BEVERAGES' | 'BOTH';
 
 export interface AuthUser {
   id: string;
@@ -13,6 +15,10 @@ export interface AuthUser {
   shopName?: string | null;
   assignedDseId?: string | null;
   address?: string | null;
+  dseConnectionType?: DseConnectionType | null;
+  homeConnectionRate?: string | number | null;
+  retailConnectionRate?: string | number | null;
+  productCategoryScope?: ProductCategoryScope | null;
   retailerProfile?: {
     id: string;
     shopName: string;
