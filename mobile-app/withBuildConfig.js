@@ -1,20 +1,26 @@
-const { withGradleProperties } = require("expo/config-plugins");
+const { withProjectBuildGradle } = require("expo/config-plugins");
 
 /**
- * Enable BuildConfig generation for older Android libraries such as
- * react-native-bluetooth-classic on AGP 8+.
+ * Enable BuildConfig generation for older Android library modules (such as
+ * react-native-bluetooth-classic) on AGP 9.0+.
  */
 module.exports = function withBuildConfig(config) {
-  return withGradleProperties(config, (cfg) => {
-    const key = "android.defaults.buildfeatures.buildconfig";
-    cfg.modResults = cfg.modResults.filter(
-      (item) => !(item.type === "property" && item.key === key),
-    );
-    cfg.modResults.push({
-      type: "property",
-      key,
-      value: "true",
-    });
+  return withProjectBuildGradle(config, (cfg) => {
+    const marker = "// withBuildConfig-enabled";
+    if (!cfg.modResults.contents.includes(marker)) {
+      cfg.modResults.contents += `
+${marker}
+subprojects { subproject ->
+  subproject.plugins.withId("com.android.library") {
+    subproject.android {
+      buildFeatures {
+        buildConfig = true
+      }
+    }
+  }
+}
+`;
+    }
     return cfg;
   });
 };
