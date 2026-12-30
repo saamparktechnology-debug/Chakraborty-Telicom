@@ -21,7 +21,7 @@ import { DseActiveTab, RetailerOrder } from "./types/dse.types";
 import { ThermalReceiptModal } from "./components/ThermalReceiptModal";
 import { ProductImageZoomModal } from "../../components/ProductImageZoomModal";
 
-type BillMode = "SPOT_BILL" | "SETTLE_INDENT" | "COLLECT_DUE" | "INVOICES";
+type BillMode = "SPOT_BILL" | "ROADSIDE" | "TEA_SHOP" | "SETTLE_INDENT" | "COLLECT_DUE" | "INVOICES";
 
 function getTomorrowIso(): string {
   const d = new Date(Date.now() + 86400000);
@@ -62,6 +62,7 @@ export default function DseFeatureScreen() {
     submitIndent,
     submitInstantBill,
     submitSpotBill,
+    submitUnregisteredBill,
     submitUpdateInvoice,
     submitCollectDue,
     submitCustomerDrop,
@@ -70,9 +71,17 @@ export default function DseFeatureScreen() {
   } = useDseWorkspace();
 
   // Sub-mode inside BILLING tab
-  const [billMode, setBillMode] = useState<BillMode>("SPOT_BILL");
+  const [billMode, setBillMode] = useState<BillMode>(
+    (user?.dseConnectionType || "BOTH") === "HOME" ? "ROADSIDE" : "SPOT_BILL",
+  );
+  const [teaShopType, setTeaShopType] = useState<"UNREGISTERED" | "REGISTERED">(
+    "UNREGISTERED",
+  );
+  const [selectedTeaShopId, setSelectedTeaShopId] = useState<string>("");
   const [isGstBill, setIsGstBill] = useState<boolean>(true);
   const [customerDropGst, setCustomerDropGst] = useState<boolean>(false);
+  const [unregBuyerName, setUnregBuyerName] = useState<string>("");
+  const [unregBuyerPhone, setUnregBuyerPhone] = useState<string>("");
 
   // Selected Retailer / Order / Edit Invoice state
   const [selectedRetailerId, setSelectedRetailerId] = useState<string>("");
@@ -101,6 +110,7 @@ export default function DseFeatureScreen() {
   );
   const [partyName, setPartyName] = useState("");
   const [partyShop, setPartyShop] = useState("");
+  const [partyIsTeaShop, setPartyIsTeaShop] = useState(false);
   const [partyPhone, setPartyPhone] = useState("");
   const [partyAddress, setPartyAddress] = useState("");
   const [partyPassword, setPartyPassword] = useState("");
@@ -108,6 +118,19 @@ export default function DseFeatureScreen() {
   const [onboardError, setOnboardError] = useState<string | null>(null);
   const [subProductId, setSubProductId] = useState("");
   const [subDailyQty, setSubDailyQty] = useState("2");
+
+  const registeredTeaShops = useMemo(
+    () => retailers.filter((r) => Boolean(r.isTeaShop)),
+    [retailers],
+  );
+
+  const activeTeaShop = useMemo(() => {
+    return (
+      registeredTeaShops.find((r) => r.id === selectedTeaShopId) ||
+      registeredTeaShops[0] ||
+      null
+    );
+  }, [registeredTeaShops, selectedTeaShopId]);
 
   const activeRetailer = useMemo(() => {
     return (
@@ -171,7 +194,21 @@ export default function DseFeatureScreen() {
       const units = c * p.unitsPerCrate + l;
       if (units <= 0) continue;
 
-      const lineAmt = units * p.retailerPrice;
+      let unitRate = p.retailerPrice;
+      if (editingOrder) {
+        if (editingOrder.saleChannel === "TEA_SHOP" || editingOrder.isTeaShop) {
+          unitRate = p.teaShopPrice;
+        } else if (editingOrder.saleChannel === "ROADSIDE" || editingOrder.isUnregistered) {
+          unitRate = p.customerPrice;
+        }
+      } else if (billMode === "ROADSIDE") {
+        unitRate = p.customerPrice;
+      } else if (billMode === "TEA_SHOP") {
+        unitRate = p.teaShopPrice;
+      } else if (billMode === "SPOT_BILL" && activeRetailer?.isTeaShop) {
+        unitRate = p.teaShopPrice;
+      }
+      const lineAmt = units * unitRate;
       enteredTotal += lineAmt;
 
       if (isGstBill && p.gstPercentage > 0) {
@@ -185,8 +222,16 @@ export default function DseFeatureScreen() {
     }
 
     const prevDue = editingOrder
-      ? editingOrder.previousDueSnapshot
-      : activeRetailer?.currentRunningDue || 0;
+      ? editingOrder.isUnregistered
+        ? 0
+        : editingOrder.previousDueSnapshot
+      : billMode === "ROADSIDE"
+        ? 0
+        : billMode === "TEA_SHOP"
+          ? teaShopType === "REGISTERED"
+            ? activeTeaShop?.currentRunningDue || 0
+            : 0
+          : activeRetailer?.currentRunningDue || 0;
     const upi = parseFloat(paidUpi || "0") || 0;
     const cash = parseFloat(paidCash || "0") || 0;
     const closingDue = prevDue + enteredTotal - (upi + cash);
@@ -207,6 +252,9 @@ export default function DseFeatureScreen() {
     editingOrder,
     paidUpi,
     paidCash,
+    billMode,
+    teaShopType,
+    activeTeaShop,
   ]);
 
   const resetBillingInputs = () => {
@@ -215,6 +263,8 @@ export default function DseFeatureScreen() {
     setPaidUpi("");
     setPaidCash("");
     setBillNotes("");
+    setUnregBuyerName("");
+    setUnregBuyerPhone("");
     setSelectedOrderId("");
     setEditingOrderId(null);
   };
@@ -222,6 +272,7 @@ export default function DseFeatureScreen() {
   const resetOnboardInputs = () => {
     setPartyName("");
     setPartyShop("");
+    setPartyIsTeaShop(false);
     setPartyPhone("");
     setPartyAddress("");
     setPartyPassword("");
@@ -275,7 +326,7 @@ export default function DseFeatureScreen() {
     setActiveTab("BILLING");
     setBillMode("INVOICES");
     setEditingOrderId(ord.id);
-    setIsGstBill(Boolean(ord.isGstBill));
+    setIsGstBill(ord.isGstBill);
     setCratesMap(nextCrates);
     setLooseMap(nextLoose);
     setPaidUpi(ord.paidUpi > 0 ? String(ord.paidUpi) : "");
@@ -294,6 +345,75 @@ export default function DseFeatureScreen() {
     }));
     const createdOrder = await submitSpotBill({
       retailerId: activeRetailer.id,
+      isGstBill,
+      deliveredItems,
+      paidUpi: parseFloat(paidUpi || "0") || 0,
+      paidCash: parseFloat(paidCash || "0") || 0,
+      notes: billNotes.trim() || undefined,
+    });
+    if (createdOrder) {
+      resetBillingInputs();
+      setLastBilledOrder(createdOrder);
+      setReceiptOrder(createdOrder);
+    }
+  };
+
+  const handleRoadsideOrTeaShopSubmit = async (
+    channel: "ROADSIDE" | "TEA_SHOP",
+  ) => {
+    Keyboard.dismiss();
+    const deliveredItems = products.map((p) => ({
+      productId: p.id,
+      cratesQty: parseInt(cratesMap[p.id] || "0", 10) || 0,
+      looseUnitsQty: parseInt(looseMap[p.id] || "0", 10) || 0,
+      unitsPerCrate: p.unitsPerCrate,
+    }));
+    const hasItems = deliveredItems.some(
+      (i) => i.cratesQty > 0 || i.looseUnitsQty > 0,
+    );
+    if (!hasItems) {
+      setError(
+        `Enter at least 1 unit to generate a ${channel === "TEA_SHOP" ? "Tea Shop" : "Roadside"} bill.`,
+      );
+      return;
+    }
+
+    // Registered Tea Shop uses Spot Bill (with Khata support & Tea Shop pricing)
+    if (channel === "TEA_SHOP" && teaShopType === "REGISTERED") {
+      if (!activeTeaShop) {
+        setError("No registered Tea Shop found. Switch to Unregistered Tea Shop or onboard one first.");
+        return;
+      }
+      const createdOrder = await submitSpotBill({
+        retailerId: activeTeaShop.id,
+        isGstBill,
+        deliveredItems,
+        paidUpi: parseFloat(paidUpi || "0") || 0,
+        paidCash: parseFloat(paidCash || "0") || 0,
+        notes: billNotes.trim() || "Registered Tea Shop delivery",
+      });
+      if (createdOrder) {
+        resetBillingInputs();
+        setLastBilledOrder(createdOrder);
+        setReceiptOrder(createdOrder);
+      }
+      return;
+    }
+
+    // Roadside or Unregistered Tea Shop requires exact full payment
+    const totalPaid =
+      (parseFloat(paidUpi || "0") || 0) + (parseFloat(paidCash || "0") || 0);
+    if (Math.abs(totalPaid - spotCalculation.enteredTotal) > 0.01) {
+      setError(
+        `${channel === "TEA_SHOP" ? "Unregistered Tea Shop" : "Roadside"} sales require exact full payment (₹${spotCalculation.enteredTotal.toFixed(2)}). Tap 'Full Cash' or 'Full UPI' or split Cash + UPI to match.`,
+      );
+      return;
+    }
+
+    const createdOrder = await submitUnregisteredBill({
+      saleChannel: channel,
+      buyerName: unregBuyerName.trim() || undefined,
+      buyerPhone: unregBuyerPhone.trim() || undefined,
       isGstBill,
       deliveredItems,
       paidUpi: parseFloat(paidUpi || "0") || 0,
@@ -439,7 +559,13 @@ export default function DseFeatureScreen() {
   };
 
   const ALL_TABS: Array<{ key: DseActiveTab; label: string }> = [
-    { key: "BILLING", label: "⚡ Instant Bill & Due" },
+    {
+      key: "BILLING",
+      label:
+        dseConnectionType === "HOME"
+          ? "🚶 Roadside Bill"
+          : "⚡ Instant Bill & Due",
+    },
     {
       key: "DROPS",
       label:
@@ -454,7 +580,7 @@ export default function DseFeatureScreen() {
 
   const TABS = ALL_TABS.filter((t) => {
     if (dseConnectionType === "HOME") {
-      return t.key !== "BILLING" && t.key !== "INDENT";
+      return t.key !== "INDENT";
     }
     if (dseConnectionType === "RETAIL") {
       return t.key !== "DROPS";
@@ -475,12 +601,21 @@ export default function DseFeatureScreen() {
         ? "Beverages Only"
         : "Dairy & Beverages";
 
-  const BILL_MODES: ReadonlyArray<readonly [BillMode, string]> = [
-    ["SPOT_BILL", "Spot Bill"],
-    ["SETTLE_INDENT", "Settle Indent"],
-    ["INVOICES", `Invoices (${deliveredInvoices.length})`],
-    ["COLLECT_DUE", "Collect Due"],
-  ];
+  const BILL_MODES: ReadonlyArray<readonly [BillMode, string]> =
+    dseConnectionType === "HOME"
+      ? [
+          ["ROADSIDE", "🚶 Roadside"],
+          ["TEA_SHOP", "☕ Tea Shop"],
+          ["INVOICES", `Invoices (${deliveredInvoices.length})`],
+        ]
+      : [
+          ["SPOT_BILL", "🏪 Retailer"],
+          ["ROADSIDE", "🚶 Roadside"],
+          ["TEA_SHOP", "☕ Tea Shop"],
+          ["SETTLE_INDENT", "Settle Indent"],
+          ["INVOICES", `Invoices (${deliveredInvoices.length})`],
+          ["COLLECT_DUE", "Collect Due"],
+        ];
 
   return (
     <SafeAreaView
@@ -612,6 +747,8 @@ export default function DseFeatureScreen() {
 
             {/* GST vs Non-GST Billing Mode Toggle */}
             {(billMode === "SPOT_BILL" ||
+              billMode === "ROADSIDE" ||
+              billMode === "TEA_SHOP" ||
               billMode === "SETTLE_INDENT" ||
               (billMode === "INVOICES" && editingOrder)) && (
               <View
@@ -943,6 +1080,536 @@ export default function DseFeatureScreen() {
                     <Text style={styles.primaryBtnText}>
                       Post Atomic {isGstBill ? "GST" : "Non-GST"} Spot Bill &amp;
                       Print Receipt
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </>
+            )}
+
+            {/* MODE A2: ROADSIDE (CUSTOMER PRICE) & TEA SHOP (REGISTERED OR UNREGISTERED, TEA SHOP PRICE) */}
+            {(billMode === "ROADSIDE" || billMode === "TEA_SHOP") && (
+              <>
+                <View
+                  style={{
+                    padding: 10,
+                    borderRadius: 12,
+                    backgroundColor:
+                      billMode === "TEA_SHOP"
+                        ? isDark
+                          ? "#3B0764"
+                          : "#FAF5FF"
+                        : isDark
+                          ? "#064E3B"
+                          : "#ECFDF5",
+                    borderWidth: 1,
+                    borderColor:
+                      billMode === "TEA_SHOP"
+                        ? isDark
+                          ? "#7E22CE"
+                          : "#E9D5FF"
+                        : isDark
+                          ? "#059669"
+                          : "#A7F3D0",
+                    marginBottom: 12,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: "800",
+                      color:
+                        billMode === "TEA_SHOP"
+                          ? isDark
+                            ? "#E9D5FF"
+                            : "#6B21A8"
+                          : isDark
+                            ? "#A7F3D0"
+                            : "#065F46",
+                    }}
+                  >
+                    {billMode === "TEA_SHOP"
+                      ? "☕ Tea Shop Billing (Separate Tea Shop Pricing)"
+                      : "🚶 Roadside Walk-In Buyer (Customer MRP Pricing)"}
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      color:
+                        billMode === "TEA_SHOP"
+                          ? isDark
+                            ? "#D8B4FE"
+                            : "#7E22CE"
+                          : isDark
+                            ? "#6EE7B7"
+                            : "#047857",
+                      marginTop: 2,
+                    }}
+                  >
+                    {billMode === "TEA_SHOP"
+                      ? "Bill Registered Tea Shops (Khata allowed) or Unregistered Tea Shops (full Cash/UPI payment)."
+                      : "No registration needed. Uses same price as Customer MRP. Full payment (Cash/UPI) required."}
+                  </Text>
+                </View>
+
+                {/* Tea Shop: Unregistered vs Registered Switcher */}
+                {billMode === "TEA_SHOP" && (
+                  <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+                    <TouchableOpacity
+                      onPress={() => {
+                        setTeaShopType("UNREGISTERED");
+                        setError(null);
+                      }}
+                      style={{
+                        flex: 1,
+                        paddingVertical: 9,
+                        borderRadius: 10,
+                        alignItems: "center",
+                        backgroundColor:
+                          teaShopType === "UNREGISTERED" ? "#7E22CE" : inputBg,
+                        borderWidth: 1,
+                        borderColor:
+                          teaShopType === "UNREGISTERED" ? "#7E22CE" : borderCol,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: "800",
+                          color:
+                            teaShopType === "UNREGISTERED"
+                              ? "#FFFFFF"
+                              : textSecondary,
+                        }}
+                      >
+                        Unregistered (Walk-In)
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => {
+                        setTeaShopType("REGISTERED");
+                        setError(null);
+                      }}
+                      style={{
+                        flex: 1,
+                        paddingVertical: 9,
+                        borderRadius: 10,
+                        alignItems: "center",
+                        backgroundColor:
+                          teaShopType === "REGISTERED" ? "#7E22CE" : inputBg,
+                        borderWidth: 1,
+                        borderColor:
+                          teaShopType === "REGISTERED" ? "#7E22CE" : borderCol,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: "800",
+                          color:
+                            teaShopType === "REGISTERED"
+                              ? "#FFFFFF"
+                              : textSecondary,
+                        }}
+                      >
+                        Registered ({registeredTeaShops.length})
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+
+                {/* Registered Tea Shop Picker */}
+                {billMode === "TEA_SHOP" && teaShopType === "REGISTERED" ? (
+                  registeredTeaShops.length === 0 ? (
+                    <View
+                      style={{
+                        padding: 12,
+                        borderRadius: 12,
+                        backgroundColor: inputBg,
+                        borderWidth: 1,
+                        borderColor: borderCol,
+                        marginBottom: 12,
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, color: textSecondary }}>
+                        No registered Tea Shops assigned yet. Use Unregistered Tea Shop above or register one in the Onboard Party tab!
+                      </Text>
+                    </View>
+                  ) : (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={{ marginBottom: 12 }}
+                    >
+                      {registeredTeaShops.map((r) => {
+                        const selected = activeTeaShop?.id === r.id;
+                        return (
+                          <TouchableOpacity
+                            key={r.id}
+                            onPress={() => setSelectedTeaShopId(r.id)}
+                            style={[
+                              styles.shopChip,
+                              selected
+                                ? {
+                                    backgroundColor: "#7E22CE",
+                                    borderColor: "#7E22CE",
+                                  }
+                                : {
+                                    backgroundColor: inputBg,
+                                    borderColor: borderCol,
+                                  },
+                            ]}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 12.5,
+                                fontWeight: "800",
+                                color: selected ? "#FFFFFF" : textPrimary,
+                              }}
+                            >
+                              ☕ {r.shopName} (Due: ₹{r.currentRunningDue.toFixed(0)})
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  )
+                ) : (
+                  <View style={{ flexDirection: "row", gap: 8, marginBottom: 10 }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.fieldLabel, { color: textPrimary, marginTop: 0 }]}>
+                        {billMode === "TEA_SHOP"
+                          ? "Tea Shop Name (Optional)"
+                          : "Buyer Name (Optional)"}
+                      </Text>
+                      <TextInput
+                        value={unregBuyerName}
+                        onChangeText={setUnregBuyerName}
+                        placeholder={
+                          billMode === "TEA_SHOP"
+                            ? "e.g. Raju Tea Stall"
+                            : "Roadside Customer"
+                        }
+                        placeholderTextColor="#94A3B8"
+                        style={[
+                          styles.fullInput,
+                          {
+                            backgroundColor: inputBg,
+                            color: textPrimary,
+                            borderColor: borderCol,
+                          },
+                        ]}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.fieldLabel, { color: textPrimary, marginTop: 0 }]}>
+                        Phone (Optional)
+                      </Text>
+                      <TextInput
+                        value={unregBuyerPhone}
+                        onChangeText={(v) => setUnregBuyerPhone(v.replace(/[^0-9+]/g, ""))}
+                        keyboardType="phone-pad"
+                        placeholder="10-digit mobile"
+                        placeholderTextColor="#94A3B8"
+                        maxLength={15}
+                        style={[
+                          styles.fullInput,
+                          {
+                            backgroundColor: inputBg,
+                            color: textPrimary,
+                            borderColor: borderCol,
+                          },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                )}
+
+                {products.map((p) => {
+                  const availUnits = getAvailableVehicleUnits(p.id);
+                  const enteredCrates =
+                    parseInt(cratesMap[p.id] || "0", 10) || 0;
+                  const enteredLoose = parseInt(looseMap[p.id] || "0", 10) || 0;
+                  const requestedUnits =
+                    enteredCrates * p.unitsPerCrate + enteredLoose;
+                  const exceedsStock = requestedUnits > availUnits;
+                  const displayRate =
+                    billMode === "TEA_SHOP" ? p.teaShopPrice : p.customerPrice;
+
+                  return (
+                    <View
+                      key={p.id}
+                      style={[
+                        styles.productRow,
+                        { borderBottomColor: borderCol },
+                      ]}
+                    >
+                      {renderProductThumb(p.imageFrontUrl || p.imageUrl, p.name, p.category)}
+                      <View style={{ flex: 1, paddingRight: 8 }}>
+                        <Text style={[styles.prodName, { color: textPrimary }]}>
+                          {p.name}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 11.5,
+                            color: billMode === "TEA_SHOP" ? "#7E22CE" : "#059669",
+                            fontWeight: "700",
+                            marginTop: 2,
+                          }}
+                        >
+                          {billMode === "TEA_SHOP" ? "Tea Shop" : "Customer MRP"}: ₹
+                          {displayRate.toFixed(2)}/{p.unitType} | {p.unitsPerCrate}/crate
+                          {isGstBill && p.gstPercentage > 0
+                            ? ` • GST ${p.gstPercentage}%`
+                            : ""}
+                        </Text>
+
+                        <View
+                          style={[
+                            styles.stockBadge,
+                            availUnits > 0 && !exceedsStock
+                              ? styles.stockBadgeOk
+                              : styles.stockBadgeLow,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.stockBadgeText,
+                              availUnits > 0 && !exceedsStock
+                                ? { color: "#047857" }
+                                : { color: "#B91C1C" },
+                            ]}
+                          >
+                            🚚 Vehicle Stock:{" "}
+                            {formatStockBadge(availUnits, p.unitsPerCrate)}
+                            {requestedUnits > 0
+                              ? ` • Billing: ${requestedUnits}`
+                              : ""}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.qtyInputsBox}>
+                        <TextInput
+                          value={cratesMap[p.id] || ""}
+                          onChangeText={(v) =>
+                            setCratesMap((prev) => ({
+                              ...prev,
+                              [p.id]: v.replace(/[^0-9]/g, ""),
+                            }))
+                          }
+                          keyboardType="number-pad"
+                          placeholder="Crates"
+                          placeholderTextColor="#94A3B8"
+                          style={[
+                            styles.qtyInput,
+                            {
+                              backgroundColor: inputBg,
+                              color: textPrimary,
+                              borderColor: exceedsStock ? "#EF4444" : borderCol,
+                            },
+                          ]}
+                        />
+                        <TextInput
+                          value={looseMap[p.id] || ""}
+                          onChangeText={(v) =>
+                            setLooseMap((prev) => ({
+                              ...prev,
+                              [p.id]: v.replace(/[^0-9]/g, ""),
+                            }))
+                          }
+                          keyboardType="number-pad"
+                          placeholder="Loose"
+                          placeholderTextColor="#94A3B8"
+                          style={[
+                            styles.qtyInput,
+                            {
+                              backgroundColor: inputBg,
+                              color: textPrimary,
+                              borderColor: exceedsStock ? "#EF4444" : borderCol,
+                            },
+                          ]}
+                        />
+                      </View>
+                    </View>
+                  );
+                })}
+
+                {/* Summary Card */}
+                <View
+                  style={[
+                    styles.summaryBox,
+                    { backgroundColor: inputBg, borderColor: borderCol },
+                  ]}
+                >
+                  {billMode === "TEA_SHOP" && teaShopType === "REGISTERED" ? (
+                    <Text style={{ fontSize: 12.5, color: textSecondary }}>
+                      Previous Tea Shop Due: ₹{spotCalculation.prevDue.toFixed(2)}
+                    </Text>
+                  ) : null}
+                  {isGstBill ? (
+                    <Text style={{ fontSize: 12, color: textSecondary }}>
+                      Taxable Base: ₹{spotCalculation.taxableTotal.toFixed(2)} + GST: ₹
+                      {spotCalculation.gstTotal.toFixed(2)}
+                    </Text>
+                  ) : null}
+                  <Text
+                    style={{
+                      fontSize: 14,
+                      fontWeight: "900",
+                      color: textPrimary,
+                      marginTop: 2,
+                    }}
+                  >
+                    {billMode === "TEA_SHOP" ? "Tea Shop" : "Roadside"} Bill Total: ₹
+                    {spotCalculation.enteredTotal.toFixed(2)}
+                  </Text>
+                  {billMode === "TEA_SHOP" && teaShopType === "REGISTERED" ? (
+                    <Text style={styles.closingDueHighlight}>
+                      Projected Closing Due: ₹{spotCalculation.closingDue.toFixed(2)}
+                    </Text>
+                  ) : (
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: "800",
+                        marginTop: 4,
+                        color:
+                          spotCalculation.enteredTotal > 0 &&
+                          Math.abs(spotCalculation.closingDue) <= 0.01
+                            ? "#059669"
+                            : "#DC2626",
+                      }}
+                    >
+                      {spotCalculation.enteredTotal <= 0
+                        ? "Add items above to calculate total"
+                        : Math.abs(spotCalculation.closingDue) <= 0.01
+                          ? "✅ Exact Full Payment Matched (₹0.00 Due)"
+                          : `⚠️ Remaining to Collect: ₹${spotCalculation.closingDue.toFixed(2)} (No credit allowed)`}
+                    </Text>
+                  )}
+                </View>
+
+                {/* 1-Tap Full Payment Quick Fill Buttons */}
+                <View style={{ flexDirection: "row", gap: 8, marginBottom: 8 }}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setPaidCash(spotCalculation.enteredTotal.toFixed(2));
+                      setPaidUpi("0");
+                    }}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 9,
+                      borderRadius: 10,
+                      backgroundColor: "#059669",
+                      alignItems: "center",
+                    }}
+                  >
+                    <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "800" }}>
+                      💵 Full Cash (₹{spotCalculation.enteredTotal.toFixed(2)})
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setPaidUpi(spotCalculation.enteredTotal.toFixed(2));
+                      setPaidCash("0");
+                    }}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 9,
+                      borderRadius: 10,
+                      backgroundColor: "#4F46E5",
+                      alignItems: "center",
+                    }}
+                  >
+                    <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "800" }}>
+                      📱 Full UPI (₹{spotCalculation.enteredTotal.toFixed(2)})
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={[styles.fieldLabel, { color: textPrimary }]}>
+                  Paid via UPI (₹)
+                </Text>
+                <TextInput
+                  value={paidUpi}
+                  onChangeText={setPaidUpi}
+                  keyboardType="decimal-pad"
+                  placeholder="0.00"
+                  placeholderTextColor="#94A3B8"
+                  style={[
+                    styles.fullInput,
+                    {
+                      backgroundColor: inputBg,
+                      color: textPrimary,
+                      borderColor: borderCol,
+                    },
+                  ]}
+                />
+
+                <Text style={[styles.fieldLabel, { color: textPrimary }]}>
+                  Paid via Cash (₹)
+                </Text>
+                <TextInput
+                  value={paidCash}
+                  onChangeText={setPaidCash}
+                  keyboardType="decimal-pad"
+                  placeholder="0.00"
+                  placeholderTextColor="#94A3B8"
+                  style={[
+                    styles.fullInput,
+                    {
+                      backgroundColor: inputBg,
+                      color: textPrimary,
+                      borderColor: borderCol,
+                    },
+                  ]}
+                />
+
+                <Text style={[styles.fieldLabel, { color: textPrimary }]}>
+                  Notes (Optional)
+                </Text>
+                <TextInput
+                  value={billNotes}
+                  onChangeText={setBillNotes}
+                  placeholder={
+                    billMode === "TEA_SHOP"
+                      ? "Tea stall landmark or remark"
+                      : "Roadside landmark or remark"
+                  }
+                  placeholderTextColor="#94A3B8"
+                  style={[
+                    styles.fullInput,
+                    {
+                      backgroundColor: inputBg,
+                      color: textPrimary,
+                      borderColor: borderCol,
+                    },
+                  ]}
+                />
+
+                <TouchableOpacity
+                  onPress={() =>
+                    handleRoadsideOrTeaShopSubmit(
+                      billMode === "TEA_SHOP" ? "TEA_SHOP" : "ROADSIDE",
+                    )
+                  }
+                  disabled={submitting}
+                  style={[
+                    styles.primaryBtn,
+                    {
+                      backgroundColor:
+                        billMode === "TEA_SHOP" ? "#7E22CE" : "#059669",
+                    },
+                    submitting && { opacity: 0.7 },
+                  ]}
+                >
+                  {submitting ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.primaryBtnText}>
+                      {billMode === "TEA_SHOP"
+                        ? `☕ Generate Tea Shop ${isGstBill ? "GST" : "Non-GST"} Bill & Print`
+                        : `🚶 Generate Roadside ${isGstBill ? "GST" : "Non-GST"} Bill & Print`}
                     </Text>
                   )}
                 </TouchableOpacity>
@@ -2228,6 +2895,43 @@ export default function DseFeatureScreen() {
 
             {onboardRole === "RETAILER" && (
               <>
+                <TouchableOpacity
+                  onPress={() => setPartyIsTeaShop((v) => !v)}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: 11,
+                    borderRadius: 12,
+                    marginBottom: 10,
+                    backgroundColor: partyIsTeaShop
+                      ? isDark
+                        ? "#3B0764"
+                        : "#FAF5FF"
+                      : inputBg,
+                    borderWidth: 1,
+                    borderColor: partyIsTeaShop ? "#7E22CE" : borderCol,
+                  }}
+                >
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: "800",
+                        color: partyIsTeaShop ? "#7E22CE" : textPrimary,
+                      }}
+                    >
+                      ☕ Register as Tea Shop
+                    </Text>
+                    <Text style={{ fontSize: 10.5, color: textSecondary, marginTop: 1 }}>
+                      Uses separate Tea Shop pricing instead of B2B Retailer price
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 13, fontWeight: "900", color: partyIsTeaShop ? "#7E22CE" : textSecondary }}>
+                    {partyIsTeaShop ? "ON ✓" : "OFF"}
+                  </Text>
+                </TouchableOpacity>
+
                 <Text style={[styles.fieldLabel, { color: textPrimary }]}>
                   Shop Name
                 </Text>
@@ -2433,6 +3137,7 @@ export default function DseFeatureScreen() {
                   role: onboardRole,
                   name: partyName.trim(),
                   shopName: partyShop.trim(),
+                  isTeaShop: onboardRole === "RETAILER" ? partyIsTeaShop : false,
                   phone: partyPhone.replace(/[^0-9]/g, "").slice(0, 10),
                   password: partyPassword,
                   address: partyAddress.trim(),

@@ -11,6 +11,7 @@ import {
   CreateIndentInput,
   InstantBillInput,
   SpotBillInput,
+  UnregisteredBillInput,
   UpdateInvoiceInput,
   CollectDueInput,
   OnboardPartyInput,
@@ -24,6 +25,10 @@ function toNum(v: unknown, fallback = 0): number {
 export function normalizeProduct(raw: Record<string, unknown>): ProductItem {
   const retailerPrice = toNum(raw.retailerPrice);
   const customerPrice = toNum(raw.customerPrice ?? raw.mrp, retailerPrice);
+  const rawTea = toNum(raw.teaShopPrice, 0);
+  const rawUnr = toNum(raw.unregisteredPrice, 0);
+  const teaShopPrice = rawTea > 0 ? rawTea : rawUnr > 0 ? rawUnr : customerPrice;
+  const unregisteredPrice = teaShopPrice;
   const unitType = String(raw.unitType || raw.unitLabel || "Pouch");
 
   return {
@@ -36,6 +41,8 @@ export function normalizeProduct(raw: Record<string, unknown>): ProductItem {
     unitsPerCrate: Math.max(1, toNum(raw.unitsPerCrate, 24)),
     retailerPrice,
     customerPrice,
+    unregisteredPrice,
+    teaShopPrice,
     mrp: customerPrice,
     gstPercentage: toNum(raw.gstPercentage, 0),
     godownStockQty: toNum(raw.godownStockQty, 0),
@@ -53,6 +60,11 @@ export function normalizeOrder(raw: Record<string, unknown>): RetailerOrder {
   return {
     id: String(raw.id || ""),
     invoiceNumber: String(raw.invoiceNumber || ""),
+    saleChannel: (raw.saleChannel as RetailerOrder["saleChannel"]) || (raw.isUnregistered ? "ROADSIDE" : "RETAILER"),
+    isUnregistered: Boolean(raw.isUnregistered),
+    isTeaShop: Boolean(raw.isTeaShop || raw.saleChannel === "TEA_SHOP"),
+    buyerName: raw.buyerName ? String(raw.buyerName) : null,
+    buyerPhone: raw.buyerPhone ? String(raw.buyerPhone) : null,
     retailerId: String(raw.retailerId || retailerObj?.id || ""),
     retailerShopName: String(
       raw.retailerShopName ||
@@ -168,6 +180,7 @@ export const dseService = {
         shopName: String(r.shopName || r.name || "Retailer Shop"),
         phone: String(r.phone || ""),
         address: String(r.address || ""),
+        isTeaShop: Boolean(r.isTeaShop),
         currentRunningDue: toNum(r.currentDue ?? r.currentRunningDue, 0),
       }),
     );
@@ -302,6 +315,40 @@ export const dseService = {
 
     const res = await apiClient.post(DSE_ENDPOINTS.SPOT_BILL, {
       retailerId: input.retailerId,
+      isGstBill: Boolean(input.isGstBill),
+      deliveredItems,
+      paidUpi: input.paidUpi.toFixed(2),
+      paidCash: input.paidCash.toFixed(2),
+      notes: input.notes,
+    });
+    const rawOrder = (res.data?.order ?? res.data?.data ?? res.data) as Record<
+      string,
+      unknown
+    >;
+    return normalizeOrder(rawOrder);
+  },
+
+  async createUnregisteredBill(
+    input: UnregisteredBillInput,
+  ): Promise<RetailerOrder> {
+    const deliveredItems = input.deliveredItems
+      .map((line) => {
+        const upc = Math.max(1, line.unitsPerCrate || 24);
+        const deliveredQty =
+          line.totalUnits !== undefined
+            ? line.totalUnits
+            : line.cratesQty * upc + line.looseUnitsQty;
+        return {
+          productId: line.productId,
+          deliveredQty,
+        };
+      })
+      .filter((i) => i.deliveredQty > 0);
+
+    const res = await apiClient.post(DSE_ENDPOINTS.UNREGISTERED_BILL, {
+      saleChannel: input.saleChannel || "ROADSIDE",
+      buyerName: input.buyerName?.trim() || undefined,
+      buyerPhone: input.buyerPhone?.trim() || undefined,
       isGstBill: Boolean(input.isGstBill),
       deliveredItems,
       paidUpi: input.paidUpi.toFixed(2),

@@ -13,6 +13,7 @@ import {
   CreateIndentInput,
   InstantBillInput,
   SpotBillInput,
+  UnregisteredBillInput,
   UpdateInvoiceInput,
   CollectDueInput,
   OnboardPartyInput,
@@ -134,6 +135,27 @@ export function useDseWorkspace() {
       const order = await dseService.createSpotBill(input);
       setFeedback(
         `Spot ${input.isGstBill ? "GST" : "Non-GST"} Bill (${order.invoiceNumber}) posted & DSE Vehicle Stock deducted!`,
+      );
+      await loadWorkspace();
+      return order;
+    } catch (err) {
+      setError(getErrorMessage(err));
+      return null;
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const submitUnregisteredBill = async (
+    input: UnregisteredBillInput,
+  ): Promise<RetailerOrder | null> => {
+    setSubmitting(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const order = await dseService.createUnregisteredBill(input);
+      setFeedback(
+        `${input.saleChannel === "TEA_SHOP" ? "Tea Shop" : "Roadside"} ${input.isGstBill ? "GST" : "Non-GST"} Bill (${order.invoiceNumber}) posted & Vehicle Stock deducted!`,
       );
       await loadWorkspace();
       return order;
@@ -270,6 +292,7 @@ export function useDseWorkspace() {
     submitIndent,
     submitInstantBill,
     submitSpotBill,
+    submitUnregisteredBill,
     submitUpdateInvoice,
     submitCollectDue,
     submitCustomerDrop,

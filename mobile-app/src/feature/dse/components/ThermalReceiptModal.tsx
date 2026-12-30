@@ -846,17 +846,6 @@ export function ThermalReceiptModal({
               </Text>
             </TouchableOpacity>
           </View>
-
-          <Text
-            style={{
-              fontSize: 10.5,
-              color: isDark ? "#94A3B8" : "#64748B",
-              textAlign: "center",
-              marginTop: 8,
-            }}
-          >
-            MT580P Setup: Pair via Bluetooth (PIN 0000/1234) and select MT580P in RawBT app for 1-tap printing.
-          </Text>
         </View>
       </View>
     </Modal>

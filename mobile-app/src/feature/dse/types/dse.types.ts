@@ -11,6 +11,8 @@ export interface ProductItem {
   unitsPerCrate: number;
   retailerPrice: number;
   customerPrice: number;
+  unregisteredPrice: number;
+  teaShopPrice: number;
   mrp: number;
   gstPercentage: number;
   godownStockQty?: number;
@@ -54,6 +56,7 @@ export interface RetailerParty {
   shopName: string;
   phone: string;
   address?: string;
+  isTeaShop?: boolean;
   currentRunningDue: number;
 }
 
@@ -87,6 +90,11 @@ export interface OrderItemLine {
 export interface RetailerOrder {
   id: string;
   invoiceNumber: string;
+  saleChannel?: "RETAILER" | "ROADSIDE" | "TEA_SHOP";
+  isUnregistered?: boolean;
+  isTeaShop?: boolean;
+  buyerName?: string | null;
+  buyerPhone?: string | null;
   retailerId: string;
   retailerShopName: string;
   retailerPhone?: string;
@@ -162,6 +170,24 @@ export interface SpotBillInput {
   notes?: string;
 }
 
+
+export interface UnregisteredBillInput {
+  saleChannel: "ROADSIDE" | "TEA_SHOP";
+  buyerName?: string;
+  buyerPhone?: string;
+  isGstBill?: boolean;
+  deliveredItems: Array<{
+    productId: string;
+    cratesQty: number;
+    looseUnitsQty: number;
+    unitsPerCrate?: number;
+    totalUnits?: number;
+  }>;
+  paidUpi: number;
+  paidCash: number;
+  notes?: string;
+}
+
 export interface CollectDueInput {
   retailerId: string;
   paidUpi: number;
@@ -178,6 +204,7 @@ export interface OnboardPartyInput {
   address?: string;
   subscribedProductId?: string;
   dailySubscriptionQty?: number;
+  isTeaShop?: boolean;
 }
 
 export interface DseEodCashSummary {
