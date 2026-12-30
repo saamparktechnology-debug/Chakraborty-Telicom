@@ -9,6 +9,7 @@ export interface RetailerShop {
   assignedDseId: string | null;
   assignedDse?: { id: string; name: string; phone: string } | null;
   productCategoryScope?: ProductCategoryScope;
+  isTeaShop?: boolean;
   currentDue: string;
 }
 
@@ -40,6 +41,7 @@ export interface OnboardRetailerPayload {
   address: string;
   assignedDseId: string | null;
   productCategoryScope?: ProductCategoryScope;
+  isTeaShop?: boolean;
 }
 
 export interface UpdateRetailerPayload {
@@ -49,6 +51,7 @@ export interface UpdateRetailerPayload {
   address: string;
   assignedDseId: string | null;
   productCategoryScope: ProductCategoryScope;
+  isTeaShop?: boolean;
 }
 
 export interface CollectDuePayload {

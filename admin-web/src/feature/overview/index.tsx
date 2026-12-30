@@ -13,6 +13,7 @@ import { DsePerformanceTable } from './components/DsePerformanceTable';
 import { RecentLedgerTable } from './components/RecentLedgerTable';
 import { TaxReportExportCard } from './components/TaxReportExportCard';
 import { ProfitLossComparisonCard } from './components/ProfitLossComparisonCard';
+import { ChannelSales360Card } from './components/ChannelSales360Card';
 import { formatInr } from '@/lib/export-utils';
 
 export default function OverviewFeature() {
@@ -55,6 +56,9 @@ export default function OverviewFeature() {
           {loading ? 'Refreshing MySQL Data...' : 'Refresh Live Metrics'}
         </button>
       </div>
+
+      {/* 360° 4-Channel Sales Breakdown (Retailer / Customer / Roadside / Tea Shop per DSE) */}
+      <ChannelSales360Card />
 
       {/* GST / Tax Filing CSV Export Panel */}
       <TaxReportExportCard />

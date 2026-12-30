@@ -20,6 +20,11 @@ export interface OrderItemLine {
 export interface RetailerOrderRecord {
   id: string;
   invoiceNumber: string;
+  saleChannel?: "RETAILER" | "ROADSIDE" | "TEA_SHOP";
+  isUnregistered?: boolean;
+  isTeaShop?: boolean;
+  buyerName?: string | null;
+  buyerPhone?: string | null;
   retailerId: string;
   retailerShopName: string;
   dseName: string | null;

@@ -32,6 +32,7 @@ export function ProductFormModal({
   const [purchasePrice, setPurchasePrice] = useState("29.00");
   const [retailerPrice, setRetailerPrice] = useState("31.50");
   const [customerPrice, setCustomerPrice] = useState("33.00");
+  const [unregisteredPrice, setUnregisteredPrice] = useState("33.00");
   const [gstPercentage, setGstPercentage] = useState<number>(0);
   const [godownStockQty, setGodownStockQty] = useState<number>(240);
   const [isAvailable, setIsAvailable] = useState(true);
@@ -52,6 +53,7 @@ export function ProductFormModal({
       setPurchasePrice(editingProduct.purchasePrice ?? "0.00");
       setRetailerPrice(editingProduct.retailerPrice);
       setCustomerPrice(editingProduct.customerPrice);
+      setUnregisteredPrice(editingProduct.teaShopPrice && Number(editingProduct.teaShopPrice) > 0 ? editingProduct.teaShopPrice : editingProduct.unregisteredPrice ?? "0.00");
       setGstPercentage(Number(editingProduct.gstPercentage ?? 0));
       setGodownStockQty(Number(editingProduct.godownStockQty ?? 0));
       setIsAvailable(editingProduct.isAvailable);
@@ -65,6 +67,7 @@ export function ProductFormModal({
       setPurchasePrice("");
       setRetailerPrice("");
       setCustomerPrice("");
+      setUnregisteredPrice("");
       setGstPercentage(0);
       setGodownStockQty(0);
       setIsAvailable(true);
@@ -80,6 +83,8 @@ export function ProductFormModal({
   const purchaseNum = parseFloat(purchasePrice || "0") || 0;
   const enteredRetNum = parseFloat(retailerPrice || "0") || 0;
   const enteredCustNum = parseFloat(customerPrice || "0") || 0;
+  const enteredUnrRaw = parseFloat(unregisteredPrice || "0") || 0;
+  const effectiveUnrNum = enteredUnrRaw > 0 ? enteredUnrRaw : enteredCustNum;
 
   const b2bMargin = enteredRetNum - purchaseNum;
   const b2bMarginPct =
@@ -87,6 +92,9 @@ export function ProductFormModal({
   const b2cMargin = enteredCustNum - purchaseNum;
   const b2cMarginPct =
     enteredCustNum > 0 ? (b2cMargin / enteredCustNum) * 100 : 0;
+  const unrMargin = effectiveUnrNum - purchaseNum;
+  const unrMarginPct =
+    effectiveUnrNum > 0 ? (unrMargin / effectiveUnrNum) * 100 : 0;
 
   const taxableRetPreview =
     gstPercentage > 0
@@ -130,6 +138,8 @@ export function ProductFormModal({
               purchasePrice: purchasePrice || "0.00",
               retailerPrice,
               customerPrice,
+              unregisteredPrice: unregisteredPrice || "0.00",
+              teaShopPrice: unregisteredPrice || "0.00",
               gstPercentage,
               godownStockQty,
               isAvailable,
@@ -271,6 +281,21 @@ export function ProductFormModal({
             </div>
 
             <div>
+              <label className="block font-semibold mb-1 text-purple-700 dark:text-purple-400">
+                ☕ Tea Shop Price (₹)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="0 = B2C MRP (Roadside=MRP)"
+                value={unregisteredPrice}
+                onChange={(e) => setUnregisteredPrice(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-purple-300 font-mono font-bold bg-purple-50/40"
+              />
+            </div>
+
+            <div>
               <label className="block font-semibold mb-1">
                 GST Percentage (%)
               </label>
@@ -289,7 +314,7 @@ export function ProductFormModal({
           </div>
 
           {/* Live Profit / Loss Margin Preview */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
             <div
               className={`p-3 rounded-xl border ${
                 b2bMargin < 0
@@ -321,6 +346,23 @@ export function ProductFormModal({
                 {b2cMargin >= 0 ? "+" : ""}₹{b2cMargin.toFixed(2)} / {unitType}{" "}
                 <span className="text-[11px] font-bold">
                   ({b2cMarginPct.toFixed(1)}%)
+                </span>
+              </div>
+            </div>
+            <div
+              className={`p-3 rounded-xl border ${
+                unrMargin < 0
+                  ? "bg-rose-50 border-rose-200 text-rose-800"
+                  : "bg-purple-50 border-purple-200 text-purple-800"
+              }`}
+            >
+              <div className="font-bold uppercase text-[10px]">
+                ☕ Tea Shop Unit {unrMargin < 0 ? "Loss" : "Profit"}
+              </div>
+              <div className="font-mono font-extrabold text-sm mt-0.5">
+                {unrMargin >= 0 ? "+" : ""}₹{unrMargin.toFixed(2)} / {unitType}{" "}
+                <span className="text-[11px] font-bold">
+                  ({unrMarginPct.toFixed(1)}%)
                 </span>
               </div>
             </div>

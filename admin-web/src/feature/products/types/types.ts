@@ -12,6 +12,8 @@ export interface ProductItem {
   purchasePrice: string;
   retailerPrice: string;
   customerPrice: string;
+  unregisteredPrice?: string;
+  teaShopPrice?: string;
   gstPercentage: number;
   godownStockQty: number;
   imageUrl?: string | null;
@@ -32,6 +34,8 @@ export interface SaveProductPayload {
   purchasePrice: string;
   retailerPrice: string;
   customerPrice: string;
+  unregisteredPrice?: string;
+  teaShopPrice?: string;
   gstPercentage: number;
   godownStockQty?: number;
   isAvailable: boolean;

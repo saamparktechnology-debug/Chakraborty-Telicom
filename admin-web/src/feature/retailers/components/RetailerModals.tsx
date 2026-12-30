@@ -38,6 +38,7 @@ export function OnboardRetailerModal({
   const [address, setAddress] = useState("");
   const [assignedDseId, setAssignedDseId] = useState<string>("");
   const [productCategoryScope, setProductCategoryScope] = useState<ProductCategoryScope>("BOTH");
+  const [isTeaShop, setIsTeaShop] = useState<boolean>(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -51,6 +52,7 @@ export function OnboardRetailerModal({
         setAddress(editingRetailer.address || "");
         setAssignedDseId(editingRetailer.assignedDseId || "");
         setProductCategoryScope(editingRetailer.productCategoryScope || "BOTH");
+        setIsTeaShop(Boolean(editingRetailer.isTeaShop));
       } else {
         setShopName("");
         setName("");
@@ -59,6 +61,7 @@ export function OnboardRetailerModal({
         setAddress("");
         setAssignedDseId("");
         setProductCategoryScope("BOTH");
+        setIsTeaShop(false);
       }
       setShowPassword(false);
       setFormError(null);
@@ -98,6 +101,7 @@ export function OnboardRetailerModal({
           address: address.trim(),
           assignedDseId: currentUserRole === "ADMIN" ? assignedDseId || null : editingRetailer.assignedDseId,
           productCategoryScope,
+          isTeaShop,
         });
         onClose();
       } else {
@@ -109,6 +113,7 @@ export function OnboardRetailerModal({
           address: address.trim(),
           assignedDseId: currentUserRole === "ADMIN" ? assignedDseId || null : null,
           productCategoryScope,
+          isTeaShop,
         });
       }
     } catch (err: unknown) {
@@ -148,6 +153,36 @@ export function OnboardRetailerModal({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+          <div>
+            <label className="block font-semibold mb-1">Shop Type &amp; Pricing Tier</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setIsTeaShop(false)}
+                className={`py-2 px-2.5 rounded-xl border text-left font-semibold transition-colors ${
+                  !isTeaShop
+                    ? "bg-indigo-50 border-indigo-500 text-indigo-800"
+                    : "border-slate-300 text-slate-600"
+                }`}
+              >
+                🏪 B2B Retailer
+                <div className="text-[10px] font-normal opacity-80">Uses Retailer Price</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsTeaShop(true)}
+                className={`py-2 px-2.5 rounded-xl border text-left font-semibold transition-colors ${
+                  isTeaShop
+                    ? "bg-purple-50 border-purple-500 text-purple-800"
+                    : "border-slate-300 text-slate-600"
+                }`}
+              >
+                ☕ Registered Tea Shop
+                <div className="text-[10px] font-normal opacity-80">Uses Tea Shop Price</div>
+              </button>
+            </div>
+          </div>
+
           <div>
             <label className="block font-semibold mb-1">Shop Name</label>
             <input

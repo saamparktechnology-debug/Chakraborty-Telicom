@@ -38,6 +38,11 @@ export function RetailersTable({
                 <td className="py-3 px-4">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="font-bold text-slate-900">{r.shopName || r.name}</span>
+                    {r.isTeaShop && (
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
+                        ☕ TEA SHOP
+                      </span>
+                    )}
                     <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
                       {r.productCategoryScope === 'DAIRY'
                         ? 'Dairy Only'

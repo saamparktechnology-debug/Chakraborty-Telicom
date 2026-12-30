@@ -53,7 +53,18 @@ export function OrdersBillingTable({ orders, onOpenSplitBill }: Props) {
                   {o.invoiceNumber}
                 </td>
                 <td className="py-3 px-3 font-bold text-slate-900">
-                  {o.retailerShopName}
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span>{o.retailerShopName}</span>
+                    {o.saleChannel === "TEA_SHOP" || o.isTeaShop ? (
+                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
+                        ☕ TEA SHOP {o.isUnregistered ? "(Unreg.)" : "(Reg.)"}
+                      </span>
+                    ) : o.saleChannel === "ROADSIDE" || o.isUnregistered ? (
+                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                        🚶 ROADSIDE
+                      </span>
+                    ) : null}
+                  </div>
                 </td>
                 <td className="py-3 px-3">
                   {o.dseName || (

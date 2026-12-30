@@ -6,6 +6,7 @@ function buildProductFormData(payload: Partial<SaveProductPayload>): FormData {
   if (payload.skuCode !== undefined) fd.append("skuCode", payload.skuCode);
   if (payload.name !== undefined) fd.append("name", payload.name);
   if (payload.category !== undefined) fd.append("category", payload.category);
+  if (payload.productType !== undefined) fd.append("productType", payload.productType);
   if (payload.unitType !== undefined) fd.append("unitType", payload.unitType);
   if (payload.unitsPerCrate !== undefined)
     fd.append("unitsPerCrate", String(payload.unitsPerCrate));
@@ -15,6 +16,10 @@ function buildProductFormData(payload: Partial<SaveProductPayload>): FormData {
     fd.append("retailerPrice", String(payload.retailerPrice));
   if (payload.customerPrice !== undefined)
     fd.append("customerPrice", String(payload.customerPrice));
+  if (payload.unregisteredPrice !== undefined)
+    fd.append("unregisteredPrice", String(payload.unregisteredPrice));
+  if (payload.teaShopPrice !== undefined)
+    fd.append("teaShopPrice", String(payload.teaShopPrice));
   if (payload.gstPercentage !== undefined)
     fd.append("gstPercentage", String(payload.gstPercentage));
   if (payload.godownStockQty !== undefined)
