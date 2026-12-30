@@ -23,6 +23,8 @@ export class ProductsService {
     purchasePrice?: { toString(): string } | null;
     retailerPrice: { toString(): string };
     customerPrice: { toString(): string };
+    unregisteredPrice?: { toString(): string } | null;
+    teaShopPrice?: { toString(): string } | null;
     gstPercentage?: { toString(): string } | null;
     godownStockQty?: number;
     imageUrl?: string | null;
@@ -51,6 +53,13 @@ export class ProductsService {
       purchasePrice: p.purchasePrice ? p.purchasePrice.toString() : "0.00",
       retailerPrice: p.retailerPrice.toString(),
       customerPrice: p.customerPrice.toString(),
+      unregisteredPrice: p.unregisteredPrice ? p.unregisteredPrice.toString() : "0.00",
+      teaShopPrice:
+        p.teaShopPrice && Number(p.teaShopPrice.toString()) > 0
+          ? p.teaShopPrice.toString()
+          : p.unregisteredPrice
+            ? p.unregisteredPrice.toString()
+            : "0.00",
       gstPercentage: p.gstPercentage ? Number(p.gstPercentage.toString()) : 0,
       godownStockQty: p.godownStockQty ?? 0,
       imageUrl: primaryImage,
@@ -98,6 +107,8 @@ export class ProductsService {
       purchasePrice?: string | number;
       retailerPrice: string | number;
       customerPrice: string | number;
+      unregisteredPrice?: string | number;
+      teaShopPrice?: string | number;
       gstPercentage?: number;
       godownStockQty?: number;
       isAvailable?: boolean;
@@ -124,6 +135,14 @@ export class ProductsService {
     const customerPriceStr = Money.toDecimalString(
       Money.toPaise(input.customerPrice),
     );
+    const resolvedTeaShopRaw =
+      input.teaShopPrice !== undefined && Number(input.teaShopPrice) > 0
+        ? input.teaShopPrice
+        : input.unregisteredPrice ?? 0;
+    const teaShopPriceStr = Money.toDecimalString(
+      Money.toPaise(resolvedTeaShopRaw),
+    );
+    const unregisteredPriceStr = teaShopPriceStr;
     const gstPct = Number(input.gstPercentage ?? 0);
 
     const created = await prisma.product.create({
@@ -137,6 +156,8 @@ export class ProductsService {
         purchasePrice: purchasePriceStr,
         retailerPrice: retailerPriceStr,
         customerPrice: customerPriceStr,
+        unregisteredPrice: unregisteredPriceStr,
+        teaShopPrice: teaShopPriceStr,
         gstPercentage: gstPct.toFixed(2),
         godownStockQty: Math.max(0, Number(input.godownStockQty ?? 0)),
         imageUrl: images?.imageFrontUrl || null,
@@ -163,6 +184,8 @@ export class ProductsService {
       purchasePrice: string | number;
       retailerPrice: string | number;
       customerPrice: string | number;
+      unregisteredPrice: string | number;
+      teaShopPrice: string | number;
       gstPercentage: number;
       godownStockQty: number;
       isAvailable: boolean;
@@ -198,6 +221,15 @@ export class ProductsService {
       data.customerPrice = Money.toDecimalString(
         Money.toPaise(input.customerPrice),
       );
+    }
+    if (input.teaShopPrice !== undefined) {
+      const tsStr = Money.toDecimalString(Money.toPaise(input.teaShopPrice));
+      data.teaShopPrice = tsStr;
+      data.unregisteredPrice = tsStr;
+    } else if (input.unregisteredPrice !== undefined) {
+      const unrStr = Money.toDecimalString(Money.toPaise(input.unregisteredPrice));
+      data.unregisteredPrice = unrStr;
+      data.teaShopPrice = unrStr;
     }
     if (input.gstPercentage !== undefined) {
       data.gstPercentage = Number(input.gstPercentage).toFixed(2);

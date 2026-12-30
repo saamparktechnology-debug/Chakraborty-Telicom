@@ -61,6 +61,16 @@ export class AnalyticsController {
       next(error);
     }
   }
+  async getChannelSales(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const from = req.query.from as string | undefined;
+      const to = req.query.to as string | undefined;
+      const report = await analyticsService.getChannelSales360({ from, to });
+      res.status(200).json({ success: true, ...report });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export const analyticsController = new AnalyticsController();

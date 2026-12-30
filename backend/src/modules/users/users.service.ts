@@ -96,6 +96,7 @@ export class UsersService {
           homeConnectionRate: input.role === Role.DSE ? homeRateStr : '0.00',
           retailConnectionRate: input.role === Role.DSE ? retailRateStr : '0.00',
           productCategoryScope: resolvedCategoryScope,
+          isTeaShop: input.role === Role.RETAILER ? Boolean(input.isTeaShop) : false,
         },
       });
 
@@ -140,6 +141,7 @@ export class UsersService {
         homeConnectionRate: created.homeConnectionRate.toString(),
         retailConnectionRate: created.retailConnectionRate.toString(),
         productCategoryScope: created.productCategoryScope,
+        isTeaShop: Boolean(created.isTeaShop),
       };
     });
   }
@@ -222,6 +224,9 @@ export class UsersService {
 
       if (input.productCategoryScope !== undefined) {
         updateData.productCategoryScope = input.productCategoryScope;
+      }
+      if (input.isTeaShop !== undefined && target.role === Role.RETAILER) {
+        updateData.isTeaShop = Boolean(input.isTeaShop);
       }
     }
 
@@ -411,6 +416,7 @@ export class UsersService {
       assignedDseId: r.assignedDseId,
       assignedDse: r.assignedDse,
       productCategoryScope: r.productCategoryScope,
+      isTeaShop: Boolean(r.isTeaShop),
       currentDue: r.retailerBalance ? r.retailerBalance.currentDue.toString() : '0.00',
     }));
   }

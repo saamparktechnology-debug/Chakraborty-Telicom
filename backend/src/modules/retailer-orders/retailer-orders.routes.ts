@@ -12,6 +12,7 @@ import {
   createIndentBodySchema,
   instantBillBodySchema,
   spotBillBodySchema,
+  unregisteredBillBodySchema,
   updateInvoiceBodySchema,
   collectDueBodySchema,
 } from "./retailer-orders.validation";
@@ -34,6 +35,14 @@ router.post(
   requireRoles(Role.ADMIN, Role.DSE),
   validateRequest({ body: createIndentBodySchema }),
   (req, res, next) => retailerOrdersController.createIndent(req, res, next),
+);
+
+// POST /api/retailer-orders/unregistered-bill (Roadside / Walk-In buyer full-payment bill)
+router.post(
+  "/unregistered-bill",
+  requireRoles(Role.ADMIN, Role.DSE),
+  validateRequest({ body: unregisteredBillBodySchema }),
+  (req, res, next) => retailerOrdersController.unregisteredBill(req, res, next),
 );
 
 // POST /api/retailer-orders/:id/instant-bill

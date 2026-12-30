@@ -7,6 +7,7 @@ import {
   analyticsOverviewQuerySchema,
   analyticsTaxReportQuerySchema,
   analyticsProfitLossQuerySchema,
+  analyticsChannelSalesQuerySchema,
 } from './analytics.validation';
 
 const router = Router();
@@ -35,6 +36,15 @@ router.get(
   requireRoles(Role.ADMIN),
   validateRequest({ query: analyticsProfitLossQuerySchema }),
   (req, res, next) => analyticsController.getProfitLoss(req, res, next)
+);
+
+
+// GET /api/analytics/channel-sales (Admin only — 360° 4-channel DSE & overall sales breakdown)
+router.get(
+  '/channel-sales',
+  requireRoles(Role.ADMIN),
+  validateRequest({ query: analyticsChannelSalesQuerySchema }),
+  (req, res, next) => analyticsController.getChannelSales(req, res, next)
 );
 
 export default router;

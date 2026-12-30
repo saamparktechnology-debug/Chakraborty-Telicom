@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  Prisma,
   OrderStatus,
   LedgerEntryType,
   Role,
@@ -7,6 +8,7 @@ import {
   DseConnectionType,
   ProductCategoryScope,
   ProductType,
+  SaleChannel,
 } from "@prisma/client";
 import { prisma } from "../../config/database";
 import { Money } from "../../config/money";
@@ -17,6 +19,7 @@ import {
   createIndentBodySchema,
   instantBillBodySchema,
   spotBillBodySchema,
+  unregisteredBillBodySchema,
   updateInvoiceBodySchema,
   collectDueBodySchema,
 } from "./retailer-orders.validation";
@@ -70,6 +73,89 @@ export class RetailerOrdersService {
     }
   }
 
+  private getEffectiveTeaShopPrice(product: {
+    teaShopPrice?: { toString(): string } | null;
+    unregisteredPrice?: { toString(): string } | null;
+    customerPrice: { toString(): string };
+  }): string {
+    const tsPaise = product.teaShopPrice
+      ? Money.toPaise(product.teaShopPrice.toString())
+      : 0n;
+    if (tsPaise > 0n) return product.teaShopPrice!.toString();
+    const unrPaise = product.unregisteredPrice
+      ? Money.toPaise(product.unregisteredPrice.toString())
+      : 0n;
+    if (unrPaise > 0n) return product.unregisteredPrice!.toString();
+    return product.customerPrice.toString();
+  }
+
+  private resolveOrderUnitPrice(
+    product: {
+      retailerPrice: { toString(): string };
+      customerPrice: { toString(): string };
+      teaShopPrice?: { toString(): string } | null;
+      unregisteredPrice?: { toString(): string } | null;
+    },
+    saleChannel: SaleChannel,
+  ): string {
+    if (saleChannel === SaleChannel.TEA_SHOP) {
+      return this.getEffectiveTeaShopPrice(product);
+    }
+    if (saleChannel === SaleChannel.ROADSIDE) {
+      return product.customerPrice.toString();
+    }
+    return product.retailerPrice.toString();
+  }
+
+  private assertUnregisteredCategoryScope(
+    actor: AuthenticatedUser,
+    products: Array<{ name: string; productType?: ProductType }>,
+  ) {
+    const dseScope =
+      actor.role === Role.DSE
+        ? actor.productCategoryScope || ProductCategoryScope.BOTH
+        : ProductCategoryScope.BOTH;
+
+    for (const p of products) {
+      const pType = p.productType || ProductType.DAIRY;
+      if (
+        dseScope !== ProductCategoryScope.BOTH &&
+        String(dseScope) !== String(pType)
+      ) {
+        throw new AppError(
+          403,
+          "CATEGORY_NOT_PERMITTED",
+          `Your DSE account is restricted to ${dseScope} products and cannot bill ${p.name} (${pType}).`,
+        );
+      }
+    }
+  }
+
+  private async getOrCreateWalkInRetailerId(
+    tx: Prisma.TransactionClient,
+  ): Promise<string> {
+    const SYSTEM_WALKIN_PHONE = "0000000000";
+    const existing = await tx.user.findUnique({
+      where: { phone: SYSTEM_WALKIN_PHONE },
+      select: { id: true },
+    });
+    if (existing) return existing.id;
+
+    const created = await tx.user.create({
+      data: {
+        role: Role.RETAILER,
+        name: "Unregistered Walk-In",
+        shopName: "Unregistered / Roadside",
+        phone: SYSTEM_WALKIN_PHONE,
+        passwordHash: "SYSTEM_WALKIN_DISABLED",
+        isActive: false,
+        productCategoryScope: ProductCategoryScope.BOTH,
+      },
+      select: { id: true },
+    });
+    return created.id;
+  }
+
   /**
    * Option B (Tax-Inclusive Single GST):
    * - If isGstBill = true and gstPct > 0:
@@ -113,7 +199,7 @@ export class RetailerOrdersService {
       where: whereClause,
       include: {
         retailer: {
-          select: { id: true, name: true, shopName: true, phone: true },
+          select: { id: true, name: true, shopName: true, phone: true, isTeaShop: true },
         },
         dse: { select: { id: true, name: true, phone: true } },
         items: {
@@ -133,13 +219,37 @@ export class RetailerOrdersService {
       orderBy: { createdAt: "desc" },
     });
 
-    return orders.map((o) => ({
+    return orders.map((o) => {
+      const channel: SaleChannel =
+        o.saleChannel ||
+        (o.retailer.isTeaShop
+          ? SaleChannel.TEA_SHOP
+          : o.isUnregistered
+            ? SaleChannel.ROADSIDE
+            : SaleChannel.RETAILER);
+      const unregFallback =
+        channel === SaleChannel.TEA_SHOP ? "Unregistered Tea Shop" : "Roadside Walk-In";
+      const unregSuffix = channel === SaleChannel.TEA_SHOP ? "Tea Shop" : "Roadside";
+      return {
       id: o.id,
       invoiceNumber: o.invoiceNumber,
+      saleChannel: channel,
+      isUnregistered: Boolean(o.isUnregistered),
+      isTeaShop: channel === SaleChannel.TEA_SHOP || Boolean(o.retailer.isTeaShop),
+      buyerName: o.buyerName || null,
+      buyerPhone: o.buyerPhone || null,
       retailerId: o.retailerId,
-      retailerName: o.retailer.shopName || o.retailer.name,
-      retailerShopName: o.retailer.shopName || o.retailer.name,
-      retailerPhone: o.retailer.phone,
+      retailerName: o.isUnregistered
+        ? o.buyerName || unregFallback
+        : o.retailer.shopName || o.retailer.name,
+      retailerShopName: o.isUnregistered
+        ? o.buyerName
+          ? `${o.buyerName} (${unregSuffix})`
+          : unregFallback
+        : o.retailer.shopName || o.retailer.name,
+      retailerPhone: o.isUnregistered
+        ? o.buyerPhone || ""
+        : o.retailer.phone,
       dseId: o.dseId,
       dseName: o.dse ? o.dse.name : null,
       deliveryDate: o.deliveryDate.toISOString().slice(0, 10),
@@ -170,7 +280,8 @@ export class RetailerOrdersService {
         gstAmount: item.gstAmount.toString(),
         lineTotal: item.lineTotal.toString(),
       })),
-    }));
+      };
+    });
   }
 
   async createIndent(
@@ -212,6 +323,9 @@ export class RetailerOrdersService {
     const invoiceNumber = `${env.INVOICE_NUMBER_PREFIX}${Date.now().toString().slice(-6)}`;
 
     return await prisma.$transaction(async (tx) => {
+      const resolvedChannel = retailer.isTeaShop
+        ? SaleChannel.TEA_SHOP
+        : SaleChannel.RETAILER;
       const order = await tx.retailerOrder.create({
         data: {
           invoiceNumber,
@@ -219,15 +333,17 @@ export class RetailerOrdersService {
           dseId: actor.role === Role.DSE ? actor.id : retailer.assignedDseId,
           deliveryDate: new Date(`${input.deliveryDate}T00:00:00.000Z`),
           status: OrderStatus.INDENTED,
+          saleChannel: resolvedChannel,
           items: {
             create: input.items.map((item) => {
               const prod = productMap.get(item.productId)!;
+              const unitPriceStr = this.resolveOrderUnitPrice(prod, resolvedChannel);
               return {
                 productId: prod.id,
                 indentedQty: item.indentedQty,
                 deliveredQty: 0,
                 purchasePrice: prod.purchasePrice.toString(),
-                unitPrice: prod.retailerPrice.toString(),
+                unitPrice: unitPriceStr,
                 gstPercentage: prod.gstPercentage.toString(),
                 taxableAmount: "0.00",
                 gstAmount: "0.00",
@@ -417,8 +533,15 @@ export class RetailerOrdersService {
           });
         }
 
+        const effectiveChannel: SaleChannel = order.retailer.isTeaShop
+          ? SaleChannel.TEA_SHOP
+          : order.saleChannel || SaleChannel.RETAILER;
+        const effectiveUnitPriceStr = this.resolveOrderUnitPrice(
+          product,
+          effectiveChannel,
+        );
         const lineTotalPaise = Money.multiplyQty(
-          product.retailerPrice.toString(),
+          effectiveUnitPriceStr,
           item.deliveredQty,
         );
         const gstPct = Number(product.gstPercentage.toString());
@@ -440,7 +563,7 @@ export class RetailerOrdersService {
               Money.toPaise(product.purchasePrice.toString()),
             ),
             unitPrice: Money.toDecimalString(
-              Money.toPaise(product.retailerPrice.toString()),
+              Money.toPaise(effectiveUnitPriceStr),
             ),
             gstPercentage: input.isGstBill ? gstPct.toFixed(2) : "0.00",
             taxableAmount: Money.toDecimalString(taxablePaise),
@@ -551,6 +674,322 @@ export class RetailerOrdersService {
       paidCash: input.paidCash,
       notes: input.notes || "Spot bill delivery",
       idempotencyKey: input.idempotencyKey,
+    });
+  }
+
+  async createUnregisteredBill(
+    actor: AuthenticatedUser,
+    input: z.infer<typeof unregisteredBillBodySchema>,
+  ) {
+    const paidUpiPaise = Money.toPaise(input.paidUpi);
+    const paidCashPaise = Money.toPaise(input.paidCash);
+    if (paidUpiPaise < 0n || paidCashPaise < 0n) {
+      throw new AppError(
+        400,
+        "INVALID_PAYMENT",
+        "Paid UPI and Cash amounts cannot be negative.",
+      );
+    }
+
+    if (input.idempotencyKey) {
+      const existing = await prisma.retailerOrder.findUnique({
+        where: { idempotencyKey: input.idempotencyKey },
+        include: {
+          retailer: { select: { id: true, name: true, shopName: true, phone: true } },
+          dse: { select: { id: true, name: true, phone: true } },
+          items: { include: { product: true } },
+        },
+      });
+      if (existing) {
+        return existing;
+      }
+    }
+
+    const productIds = Array.from(
+      new Set(input.deliveredItems.map((i) => i.productId)),
+    );
+    const products = await prisma.product.findMany({
+      where: { id: { in: productIds }, isAvailable: true },
+    });
+    if (products.length !== productIds.length) {
+      throw new AppError(
+        400,
+        "UNAVAILABLE_PRODUCT",
+        "One or more products are unavailable or invalid.",
+      );
+    }
+
+    this.assertUnregisteredCategoryScope(actor, products);
+    const productMap = new Map(products.map((p) => [p.id, p]));
+
+    let billSubtotalPaise = 0n;
+    let totalTaxablePaise = 0n;
+    let totalGstPaise = 0n;
+
+    const computedLines: Array<{
+      productId: string;
+      deliveredQty: number;
+      purchasePrice: string;
+      unitPrice: string;
+      gstPercentage: string;
+      taxableAmount: string;
+      gstAmount: string;
+      lineTotal: string;
+    }> = [];
+
+    const targetSaleChannel: SaleChannel =
+      input.saleChannel === "TEA_SHOP"
+        ? SaleChannel.TEA_SHOP
+        : SaleChannel.ROADSIDE;
+
+    for (const item of input.deliveredItems) {
+      const product = productMap.get(item.productId)!;
+      const effectivePriceStr = this.resolveOrderUnitPrice(
+        product,
+        targetSaleChannel,
+      );
+      const lineTotalPaise = Money.multiplyQty(
+        effectivePriceStr,
+        item.deliveredQty,
+      );
+      const gstPct = Number(product.gstPercentage.toString());
+      const { taxablePaise, gstPaise } = this.computeInclusiveGstSplit(
+        lineTotalPaise,
+        Boolean(input.isGstBill),
+        gstPct,
+      );
+
+      billSubtotalPaise += lineTotalPaise;
+      totalTaxablePaise += taxablePaise;
+      totalGstPaise += gstPaise;
+
+      computedLines.push({
+        productId: product.id,
+        deliveredQty: item.deliveredQty,
+        purchasePrice: Money.toDecimalString(
+          Money.toPaise(product.purchasePrice.toString()),
+        ),
+        unitPrice: Money.toDecimalString(Money.toPaise(effectivePriceStr)),
+        gstPercentage: input.isGstBill ? gstPct.toFixed(2) : "0.00",
+        taxableAmount: Money.toDecimalString(taxablePaise),
+        gstAmount: Money.toDecimalString(gstPaise),
+        lineTotal: Money.toDecimalString(lineTotalPaise),
+      });
+    }
+
+    if (billSubtotalPaise <= 0n) {
+      throw new AppError(
+        400,
+        "EMPTY_BILL",
+        "Bill total must be greater than ₹0.00.",
+      );
+    }
+
+    // Strict Full-Payment Guard: Unregistered / roadside buyers cannot have credit/khata
+    const totalPaidPaise = paidUpiPaise + paidCashPaise;
+    if (totalPaidPaise !== billSubtotalPaise) {
+      throw new AppError(
+        400,
+        "UNREGISTERED_FULL_PAYMENT_REQUIRED",
+        `Unregistered / roadside sales require exact full payment (Cash + UPI must equal ₹${Money.toDecimalString(billSubtotalPaise)}). No credit/due is allowed.`,
+      );
+    }
+
+    const invPrefix = targetSaleChannel === SaleChannel.TEA_SHOP ? "TEA" : "RDS";
+    const invoiceNumber = `${invPrefix}-${Date.now().toString().slice(-6)}`;
+    const buyerNameClean = input.buyerName?.trim() || null;
+    const buyerPhoneClean = input.buyerPhone?.trim() || null;
+    const channelTag =
+      targetSaleChannel === SaleChannel.TEA_SHOP ? "Tea Shop" : "Roadside";
+    const defaultLabel =
+      targetSaleChannel === SaleChannel.TEA_SHOP
+        ? "Unregistered Tea Shop"
+        : "Roadside Walk-In";
+    const buyerLabel = buyerNameClean
+      ? `${buyerNameClean} (${channelTag})`
+      : defaultLabel;
+
+    return await prisma.$transaction(async (tx) => {
+      const walkInRetailerId = await this.getOrCreateWalkInRetailerId(tx);
+      const stockDseId = actor.role === Role.DSE ? actor.id : null;
+
+      for (const item of input.deliveredItems) {
+        const product = productMap.get(item.productId)!;
+        if (stockDseId) {
+          const dseStock = await tx.dseStock.findUnique({
+            where: {
+              dseId_productId: {
+                dseId: stockDseId,
+                productId: product.id,
+              },
+            },
+          });
+          if (!dseStock || dseStock.liveQty < item.deliveredQty) {
+            throw new AppError(
+              400,
+              "INSUFFICIENT_VEHICLE_STOCK",
+              `Insufficient Vehicle Stock for ${product.name}: available ${dseStock?.liveQty || 0} units, trying to bill ${item.deliveredQty} units.`,
+            );
+          }
+          const updatedDseStock = await tx.dseStock.update({
+            where: { id: dseStock.id },
+            data: { liveQty: { decrement: item.deliveredQty } },
+          });
+          await tx.stockMovement.create({
+            data: {
+              productId: product.id,
+              dseId: stockDseId,
+              recordedById: actor.id,
+              movementType: StockMovementType.RETAILER_SALE_DEDUCTION,
+              quantity: item.deliveredQty,
+              godownBalanceAfter: product.godownStockQty,
+              dseBalanceAfter: updatedDseStock.liveQty,
+              referenceId: invoiceNumber,
+              notes: `Unregistered Walk-In sale (${buyerLabel}) from DSE Vehicle (${invoiceNumber})`,
+            },
+          });
+        } else {
+          const currentGodownQty = product.godownStockQty ?? 0;
+          const nextGodownQty = Math.max(0, currentGodownQty - item.deliveredQty);
+          const updatedProduct = await tx.product.update({
+            where: { id: product.id },
+            data: { godownStockQty: nextGodownQty },
+          });
+          product.godownStockQty = updatedProduct.godownStockQty;
+
+          await tx.stockMovement.create({
+            data: {
+              productId: product.id,
+              recordedById: actor.id,
+              movementType: StockMovementType.RETAILER_SALE_DEDUCTION,
+              quantity: item.deliveredQty,
+              godownBalanceAfter: updatedProduct.godownStockQty,
+              referenceId: invoiceNumber,
+              notes: `Unregistered Walk-In sale (${buyerLabel}) from Main Godown (${invoiceNumber})`,
+            },
+          });
+        }
+      }
+
+      const todayUtc = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
+
+      const createdOrder = await tx.retailerOrder.create({
+        data: {
+          invoiceNumber,
+          retailerId: walkInRetailerId,
+          dseId: stockDseId,
+          deliveryDate: todayUtc,
+          status: OrderStatus.DELIVERED,
+          isGstBill: Boolean(input.isGstBill),
+          saleChannel: targetSaleChannel,
+          isUnregistered: true,
+          buyerName: buyerNameClean,
+          buyerPhone: buyerPhoneClean,
+          previousDueSnapshot: "0.00",
+          taxableSubtotal: Money.toDecimalString(totalTaxablePaise),
+          gstAmount: Money.toDecimalString(totalGstPaise),
+          subtotal: Money.toDecimalString(billSubtotalPaise),
+          totalPayable: Money.toDecimalString(billSubtotalPaise),
+          paidUpi: Money.toDecimalString(paidUpiPaise),
+          paidCash: Money.toDecimalString(paidCashPaise),
+          closingDue: "0.00",
+          idempotencyKey: input.idempotencyKey || null,
+          billedAt: new Date(),
+          items: {
+            create: computedLines.map((line) => ({
+              productId: line.productId,
+              indentedQty: line.deliveredQty,
+              deliveredQty: line.deliveredQty,
+              purchasePrice: line.purchasePrice,
+              unitPrice: line.unitPrice,
+              gstPercentage: line.gstPercentage,
+              taxableAmount: line.taxableAmount,
+              gstAmount: line.gstAmount,
+              lineTotal: line.lineTotal,
+            })),
+          },
+        },
+        include: {
+          retailer: { select: { id: true, name: true, shopName: true, phone: true } },
+          dse: { select: { id: true, name: true, phone: true } },
+          items: { include: { product: true } },
+        },
+      });
+
+      const billModeLabel = input.isGstBill
+        ? `Unregistered GST Bill (${buyerLabel})`
+        : `Unregistered Walk-In Sale (${buyerLabel})`;
+
+      await tx.ledgerTransaction.create({
+        data: {
+          userId: walkInRetailerId,
+          recordedById: actor.id,
+          entryType: LedgerEntryType.INVOICE_DEBIT,
+          amount: Money.toDecimalString(billSubtotalPaise),
+          referenceId: invoiceNumber,
+          notes: input.notes || `${billModeLabel} ${invoiceNumber}`,
+        },
+      });
+
+      if (paidUpiPaise > 0n) {
+        await tx.ledgerTransaction.create({
+          data: {
+            userId: walkInRetailerId,
+            recordedById: actor.id,
+            entryType: LedgerEntryType.PAYMENT_UPI_CREDIT,
+            amount: Money.toDecimalString(paidUpiPaise),
+            referenceId: invoiceNumber,
+            notes: `Unregistered UPI payment (${buyerLabel}) for ${invoiceNumber}`,
+          },
+        });
+      }
+
+      if (paidCashPaise > 0n) {
+        await tx.ledgerTransaction.create({
+          data: {
+            userId: walkInRetailerId,
+            recordedById: actor.id,
+            entryType: LedgerEntryType.PAYMENT_CASH_CREDIT,
+            amount: Money.toDecimalString(paidCashPaise),
+            referenceId: invoiceNumber,
+            notes: `Unregistered Cash payment (${buyerLabel}) for ${invoiceNumber}`,
+          },
+        });
+      }
+
+      return {
+        ...createdOrder,
+        saleChannel: targetSaleChannel,
+        isUnregistered: true,
+        isTeaShop: targetSaleChannel === SaleChannel.TEA_SHOP,
+        buyerName: buyerNameClean,
+        buyerPhone: buyerPhoneClean,
+        retailerName: buyerNameClean || "Unregistered Walk-In",
+        retailerShopName: buyerLabel,
+        retailerPhone: buyerPhoneClean || "",
+        deliveryDate: createdOrder.deliveryDate.toISOString().slice(0, 10),
+        previousDueSnapshot: "0.00",
+        taxableSubtotal: createdOrder.taxableSubtotal.toString(),
+        gstAmount: createdOrder.gstAmount.toString(),
+        subtotal: createdOrder.subtotal.toString(),
+        totalPayable: createdOrder.totalPayable.toString(),
+        paidUpi: createdOrder.paidUpi.toString(),
+        paidCash: createdOrder.paidCash.toString(),
+        closingDue: "0.00",
+        billedAt: createdOrder.billedAt ? createdOrder.billedAt.toISOString() : null,
+        items: createdOrder.items.map((item) => ({
+          productId: item.productId,
+          productName: item.product.name,
+          skuCode: item.product.skuCode,
+          indentedQty: item.indentedQty,
+          deliveredQty: item.deliveredQty,
+          unitPrice: item.unitPrice.toString(),
+          gstPercentage: Number(item.gstPercentage?.toString() || "0"),
+          taxableAmount: item.taxableAmount.toString(),
+          gstAmount: item.gstAmount.toString(),
+          lineTotal: item.lineTotal.toString(),
+        })),
+      };
     });
   }
 
@@ -748,9 +1187,20 @@ export class RetailerOrdersService {
           }
         }
 
+        const editChannel: SaleChannel =
+          order.saleChannel ||
+          (order.retailer.isTeaShop
+            ? SaleChannel.TEA_SHOP
+            : order.isUnregistered
+              ? SaleChannel.ROADSIDE
+              : SaleChannel.RETAILER);
+        const effectiveEditPriceStr = this.resolveOrderUnitPrice(
+          product,
+          editChannel,
+        );
         const lineTotalPaise =
           newQty > 0
-            ? Money.multiplyQty(product.retailerPrice.toString(), newQty)
+            ? Money.multiplyQty(effectiveEditPriceStr, newQty)
             : 0n;
         const gstPct = Number(product.gstPercentage.toString());
         const { taxablePaise, gstPaise } = this.computeInclusiveGstSplit(
@@ -770,7 +1220,7 @@ export class RetailerOrdersService {
             data: {
               deliveredQty: newQty,
               unitPrice: Money.toDecimalString(
-                Money.toPaise(product.retailerPrice.toString()),
+                Money.toPaise(effectiveEditPriceStr),
               ),
               gstPercentage: input.isGstBill ? gstPct.toFixed(2) : "0.00",
               taxableAmount: Money.toDecimalString(taxablePaise),
@@ -786,7 +1236,7 @@ export class RetailerOrdersService {
               indentedQty: newQty,
               deliveredQty: newQty,
               unitPrice: Money.toDecimalString(
-                Money.toPaise(product.retailerPrice.toString()),
+                Money.toPaise(effectiveEditPriceStr),
               ),
               gstPercentage: input.isGstBill ? gstPct.toFixed(2) : "0.00",
               taxableAmount: Money.toDecimalString(taxablePaise),
@@ -810,9 +1260,18 @@ export class RetailerOrdersService {
       const prevDueSnapshotPaise = Money.toPaise(
         order.previousDueSnapshot.toString(),
       );
+      if (order.isUnregistered && paidUpiPaise + paidCashPaise !== billSubtotalPaise) {
+        throw new AppError(
+          400,
+          "UNREGISTERED_FULL_PAYMENT_REQUIRED",
+          `Unregistered invoice must remain paid in full (Cash + UPI must equal ₹${Money.toDecimalString(billSubtotalPaise)}).`,
+        );
+      }
+
       const newTotalPayablePaise = prevDueSnapshotPaise + billSubtotalPaise;
-      const newClosingDuePaise =
-        newTotalPayablePaise - (paidUpiPaise + paidCashPaise);
+      const newClosingDuePaise = order.isUnregistered
+        ? 0n
+        : newTotalPayablePaise - (paidUpiPaise + paidCashPaise);
 
       const updatedOrder = await tx.retailerOrder.update({
         where: { id: order.id },
@@ -835,7 +1294,7 @@ export class RetailerOrdersService {
         },
       });
 
-      if (balanceDeltaPaise !== 0n) {
+      if (!order.isUnregistered && balanceDeltaPaise !== 0n) {
         const currentBal = await tx.retailerBalance.findUnique({
           where: { retailerId: order.retailerId },
         });

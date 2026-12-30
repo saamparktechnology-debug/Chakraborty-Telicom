@@ -15,6 +15,8 @@ export const createProductBodySchema = z.object({
   purchasePrice: z.union([z.string(), z.number()]).optional().default(0),
   retailerPrice: z.union([z.string(), z.number()]),
   customerPrice: z.union([z.string(), z.number()]),
+  unregisteredPrice: z.union([z.string(), z.number()]).optional().default(0),
+  teaShopPrice: z.union([z.string(), z.number()]).optional().default(0),
   gstPercentage: z.coerce.number().min(0).max(28).default(0),
   godownStockQty: z.coerce.number().int().min(0).default(0),
   isAvailable: z

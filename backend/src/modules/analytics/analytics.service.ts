@@ -4,6 +4,7 @@ import {
   SubscriptionStatus,
   LedgerEntryType,
   OneTimeOrderStatus,
+  SaleChannel,
 } from "@prisma/client";
 import { prisma } from "../../config/database";
 import { Money } from "../../config/money";
@@ -574,10 +575,22 @@ export class AnalyticsService {
           invoiceDate: (ord.billedAt || ord.deliveryDate).toISOString().slice(0, 10),
           channel: "B2B",
           billType: ord.isGstBill ? "GST" : "NON_GST",
-          partyName: ord.retailer.name,
-          shopName: ord.retailer.shopName || ord.retailer.name,
-          phone: ord.retailer.phone,
-          address: ord.retailer.address || "",
+          partyName: ord.isUnregistered
+            ? ord.buyerName || "Unregistered Walk-In"
+            : ord.retailer.name,
+          shopName: ord.isUnregistered
+            ? ord.saleChannel === SaleChannel.TEA_SHOP
+              ? "Unregistered Tea Shop"
+              : "Roadside Walk-In"
+            : ord.saleChannel === SaleChannel.TEA_SHOP
+              ? `${ord.retailer.shopName || ord.retailer.name} (Tea Shop)`
+              : ord.retailer.shopName || ord.retailer.name,
+          phone: ord.isUnregistered
+            ? ord.buyerPhone || "N/A"
+            : ord.retailer.phone,
+          address: ord.isUnregistered
+            ? "Roadside / Walk-In"
+            : ord.retailer.address || "",
           handledBy: ord.dse?.name || "Direct Admin",
           status: ord.status,
           skuSummary: skuParts.join("; "),
@@ -1090,6 +1103,310 @@ export class AnalyticsService {
     };
   }
 
+
+  async getChannelSales360(filters: { from?: string; to?: string }) {
+    const dateFilter: { gte?: Date; lte?: Date } = {};
+    if (filters.from) {
+      dateFilter.gte = new Date(`${filters.from}T00:00:00.000Z`);
+    }
+    if (filters.to) {
+      dateFilter.lte = new Date(`${filters.to}T23:59:59.999Z`);
+    }
+    const hasDateFilter = Boolean(dateFilter.gte || dateFilter.lte);
+
+    const orderWhere: Record<string, unknown> = { status: OrderStatus.DELIVERED };
+    if (hasDateFilter) {
+      orderWhere.deliveryDate = dateFilter;
+    }
+
+    const dropWhere: Record<string, unknown> = {};
+    if (hasDateFilter) {
+      dropWhere.deliveryDate = dateFilter;
+    }
+
+    const [dses, deliveredOrders, customerDrops] = await Promise.all([
+      prisma.user.findMany({
+        where: { role: Role.DSE },
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          isActive: true,
+          dseConnectionType: true,
+          productCategoryScope: true,
+        },
+        orderBy: [{ isActive: "desc" }, { name: "asc" }],
+      }),
+      prisma.retailerOrder.findMany({
+        where: orderWhere,
+        include: {
+          retailer: { select: { id: true, name: true, shopName: true, isTeaShop: true } },
+          dse: { select: { id: true, name: true, phone: true } },
+          items: { include: { product: { select: { purchasePrice: true } } } },
+        },
+      }),
+      prisma.customerDailyDelivery.findMany({
+        where: dropWhere,
+        include: {
+          dse: { select: { id: true, name: true, phone: true } },
+          product: { select: { purchasePrice: true } },
+        },
+      }),
+    ]);
+
+    type ChannelBucket = {
+      count: number;
+      units: number;
+      revenuePaise: bigint;
+      costPaise: bigint;
+      cashPaise: bigint;
+      upiPaise: bigint;
+      walletPaise: bigint;
+      duePaise: bigint;
+      registeredRevenuePaise: bigint;
+      unregisteredRevenuePaise: bigint;
+    };
+
+    const makeBucket = (): ChannelBucket => ({
+      count: 0,
+      units: 0,
+      revenuePaise: 0n,
+      costPaise: 0n,
+      cashPaise: 0n,
+      upiPaise: 0n,
+      walletPaise: 0n,
+      duePaise: 0n,
+      registeredRevenuePaise: 0n,
+      unregisteredRevenuePaise: 0n,
+    });
+
+    const summaryBuckets = {
+      RETAILER: makeBucket(),
+      CUSTOMER: makeBucket(),
+      ROADSIDE: makeBucket(),
+      TEA_SHOP: makeBucket(),
+    };
+
+    type DseRowAcc = {
+      dseId: string;
+      dseName: string;
+      dsePhone: string;
+      dseConnectionType: string;
+      retailer: ChannelBucket;
+      customer: ChannelBucket;
+      roadside: ChannelBucket;
+      teaShop: ChannelBucket;
+    };
+
+    const dseMap = new Map<string, DseRowAcc>();
+    for (const d of dses) {
+      dseMap.set(d.id, {
+        dseId: d.id,
+        dseName: d.name,
+        dsePhone: d.phone,
+        dseConnectionType: d.dseConnectionType,
+        retailer: makeBucket(),
+        customer: makeBucket(),
+        roadside: makeBucket(),
+        teaShop: makeBucket(),
+      });
+    }
+
+    const ensureDseRow = (
+      dseId: string | null,
+      dseObj?: { id: string; name: string; phone: string } | null,
+    ): DseRowAcc => {
+      const key = dseId || "DIRECT_ADMIN";
+      let row = dseMap.get(key);
+      if (!row) {
+        row = {
+          dseId: key,
+          dseName: dseObj?.name || "Direct Admin / Hub",
+          dsePhone: dseObj?.phone || "Admin",
+          dseConnectionType: "HUB",
+          retailer: makeBucket(),
+          customer: makeBucket(),
+          roadside: makeBucket(),
+          teaShop: makeBucket(),
+        };
+        dseMap.set(key, row);
+      }
+      return row;
+    };
+
+    for (const ord of deliveredOrders) {
+      const resolvedChannel: SaleChannel =
+        ord.saleChannel ||
+        (ord.retailer?.isTeaShop
+          ? SaleChannel.TEA_SHOP
+          : ord.isUnregistered
+            ? SaleChannel.ROADSIDE
+            : SaleChannel.RETAILER);
+
+      let orderUnits = 0;
+      let orderCostPaise = 0n;
+      for (const item of ord.items) {
+        const qty = item.deliveredQty > 0 ? item.deliveredQty : item.indentedQty;
+        if (qty <= 0) continue;
+        orderUnits += qty;
+        const unitCost =
+          Number(item.purchasePrice?.toString() || "0") > 0
+            ? item.purchasePrice.toString()
+            : item.product?.purchasePrice?.toString() || "0.00";
+        orderCostPaise += Money.multiplyQty(unitCost, qty);
+      }
+
+      const revPaise = Money.toPaise(ord.subtotal.toString());
+      const cashPaise = Money.toPaise(ord.paidCash.toString());
+      const upiPaise = Money.toPaise(ord.paidUpi.toString());
+      const billDuePaise = revPaise > cashPaise + upiPaise ? revPaise - (cashPaise + upiPaise) : 0n;
+
+      const dseRow = ensureDseRow(ord.dseId, ord.dse);
+      const targetSummary = summaryBuckets[resolvedChannel];
+      const targetDseBucket =
+        resolvedChannel === SaleChannel.TEA_SHOP
+          ? dseRow.teaShop
+          : resolvedChannel === SaleChannel.ROADSIDE
+            ? dseRow.roadside
+            : dseRow.retailer;
+
+      for (const b of [targetSummary, targetDseBucket]) {
+        b.count += 1;
+        b.units += orderUnits;
+        b.revenuePaise += revPaise;
+        b.costPaise += orderCostPaise;
+        b.cashPaise += cashPaise;
+        b.upiPaise += upiPaise;
+        b.duePaise += billDuePaise;
+        if (resolvedChannel === SaleChannel.TEA_SHOP) {
+          if (ord.isUnregistered) {
+            b.unregisteredRevenuePaise += revPaise;
+          } else {
+            b.registeredRevenuePaise += revPaise;
+          }
+        }
+      }
+    }
+
+    for (const drop of customerDrops) {
+      const qty = drop.deliveredQty || 0;
+      const revPaise = Money.toPaise(drop.deductedAmount.toString());
+      const unitCost =
+        Number(drop.purchasePrice?.toString() || "0") > 0
+          ? drop.purchasePrice.toString()
+          : drop.product?.purchasePrice?.toString() || "0.00";
+      const costPaise = Money.multiplyQty(unitCost, qty);
+
+      const dseRow = ensureDseRow(drop.dseId, drop.dse);
+      for (const b of [summaryBuckets.CUSTOMER, dseRow.customer]) {
+        b.count += 1;
+        b.units += qty;
+        b.revenuePaise += revPaise;
+        b.costPaise += costPaise;
+        b.walletPaise += revPaise;
+      }
+    }
+
+    const formatBucket = (b: ChannelBucket) => {
+      const profitPaise = b.revenuePaise - b.costPaise;
+      return {
+        count: b.count,
+        units: b.units,
+        revenue: Money.toDecimalString(b.revenuePaise),
+        cost: Money.toDecimalString(b.costPaise),
+        profit: Money.toDecimalString(profitPaise),
+        cashCollected: Money.toDecimalString(b.cashPaise),
+        upiCollected: Money.toDecimalString(b.upiPaise),
+        walletDeducted: Money.toDecimalString(b.walletPaise),
+        creditDue: Money.toDecimalString(b.duePaise),
+        registeredRevenue: Money.toDecimalString(b.registeredRevenuePaise),
+        unregisteredRevenue: Money.toDecimalString(b.unregisteredRevenuePaise),
+      };
+    };
+
+    const grand = makeBucket();
+    for (const b of Object.values(summaryBuckets)) {
+      grand.count += b.count;
+      grand.units += b.units;
+      grand.revenuePaise += b.revenuePaise;
+      grand.costPaise += b.costPaise;
+      grand.cashPaise += b.cashPaise;
+      grand.upiPaise += b.upiPaise;
+      grand.walletPaise += b.walletPaise;
+      grand.duePaise += b.duePaise;
+    }
+
+    const byDse = Array.from(dseMap.values())
+      .map((row) => {
+        const totalRev =
+          row.retailer.revenuePaise +
+          row.customer.revenuePaise +
+          row.roadside.revenuePaise +
+          row.teaShop.revenuePaise;
+        const totalCost =
+          row.retailer.costPaise +
+          row.customer.costPaise +
+          row.roadside.costPaise +
+          row.teaShop.costPaise;
+        const totalCash =
+          row.retailer.cashPaise +
+          row.roadside.cashPaise +
+          row.teaShop.cashPaise;
+        const totalUpi =
+          row.retailer.upiPaise +
+          row.roadside.upiPaise +
+          row.teaShop.upiPaise;
+        const totalWallet = row.customer.walletPaise;
+        const totalDue = row.retailer.duePaise + row.teaShop.duePaise;
+        const totalUnits =
+          row.retailer.units +
+          row.customer.units +
+          row.roadside.units +
+          row.teaShop.units;
+        const totalOrders =
+          row.retailer.count +
+          row.customer.count +
+          row.roadside.count +
+          row.teaShop.count;
+
+        return {
+          dseId: row.dseId,
+          dseName: row.dseName,
+          dsePhone: row.dsePhone,
+          dseConnectionType: row.dseConnectionType,
+          retailer: formatBucket(row.retailer),
+          customer: formatBucket(row.customer),
+          roadside: formatBucket(row.roadside),
+          teaShop: formatBucket(row.teaShop),
+          totalOrders,
+          totalUnits,
+          totalRevenue: Money.toDecimalString(totalRev),
+          totalProfit: Money.toDecimalString(totalRev - totalCost),
+          totalCash: Money.toDecimalString(totalCash),
+          totalUpi: Money.toDecimalString(totalUpi),
+          totalWallet: Money.toDecimalString(totalWallet),
+          totalDue: Money.toDecimalString(totalDue),
+          _sortRev: totalRev,
+        };
+      })
+      .sort((a, b) => (b._sortRev > a._sortRev ? 1 : b._sortRev < a._sortRev ? -1 : 0))
+      .map(({ _sortRev, ...rest }) => rest);
+
+    return {
+      filters: {
+        from: filters.from || null,
+        to: filters.to || null,
+      },
+      summary: {
+        retailer: formatBucket(summaryBuckets.RETAILER),
+        customer: formatBucket(summaryBuckets.CUSTOMER),
+        roadside: formatBucket(summaryBuckets.ROADSIDE),
+        teaShop: formatBucket(summaryBuckets.TEA_SHOP),
+        grandTotal: formatBucket(grand),
+      },
+      byDse,
+    };
+  }
 }
 
 export const analyticsService = new AnalyticsService();

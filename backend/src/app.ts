@@ -8,6 +8,9 @@ import { errorHandler } from "./middlewares/error.middleware";
 
 const app = express();
 
+// Trust the first reverse proxy (Nginx) so req.ip reflects the real client IP
+app.set("trust proxy", 1);
+
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: "cross-origin" },

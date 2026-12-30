@@ -83,6 +83,22 @@ export class RetailerOrdersController {
     }
   }
 
+  async unregisteredBill(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const order = await retailerOrdersService.createUnregisteredBill(
+        req.user!,
+        req.body,
+      );
+      res.status(201).json({ success: true, order });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async collectDue(
     req: Request,
     res: Response,

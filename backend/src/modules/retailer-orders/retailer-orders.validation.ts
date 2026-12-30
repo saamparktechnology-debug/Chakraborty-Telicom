@@ -74,3 +74,22 @@ export const collectDueBodySchema = z.object({
   paidCash: z.union([z.string(), z.number()]).default("0.00"),
   notes: z.string().max(300).optional(),
 });
+
+export const unregisteredBillBodySchema = z.object({
+  saleChannel: z.enum(["ROADSIDE", "TEA_SHOP"]).default("ROADSIDE"),
+  buyerName: z.string().trim().max(120).optional(),
+  buyerPhone: z.string().trim().max(20).optional(),
+  isGstBill: z.boolean().default(false),
+  deliveredItems: z
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        deliveredQty: z.number().int().positive().max(10000),
+      }),
+    )
+    .min(1),
+  paidUpi: z.union([z.string(), z.number()]).default("0.00"),
+  paidCash: z.union([z.string(), z.number()]).default("0.00"),
+  notes: z.string().max(300).optional(),
+  idempotencyKey: z.string().max(80).optional(),
+});

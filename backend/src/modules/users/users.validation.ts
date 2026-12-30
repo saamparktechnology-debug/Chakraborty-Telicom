@@ -20,6 +20,7 @@ export const onboardUserBodySchema = z.object({
     .nativeEnum(ProductCategoryScope)
     .optional()
     .default(ProductCategoryScope.BOTH),
+  isTeaShop: z.boolean().optional().default(false),
   initialSubscription: z
     .object({
       productId: z.string().uuid(),
@@ -42,6 +43,7 @@ export const updateUserBodySchema = z.object({
   homeConnectionRate: z.union([z.string(), z.number()]).optional(),
   retailConnectionRate: z.union([z.string(), z.number()]).optional(),
   productCategoryScope: z.nativeEnum(ProductCategoryScope).optional(),
+  isTeaShop: z.boolean().optional(),
 });
 
 export const adminResetPasswordParamsSchema = z.object({

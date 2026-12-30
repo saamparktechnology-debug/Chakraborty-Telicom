@@ -73,6 +73,12 @@ DELIVERED
 CANCELLED
 }
 
+enum SaleChannel {
+RETAILER
+ROADSIDE
+TEA_SHOP
+}
+
 model User {
 id                  String    @id @default(uuid())
 role                Role
@@ -89,6 +95,7 @@ dseConnectionType    DseConnectionType    @default(BOTH) @map("dse_connection_ty
 homeConnectionRate   Decimal              @default(0.00) @map("home_connection_rate") @db.Decimal(10, 2)
 retailConnectionRate Decimal              @default(0.00) @map("retail_connection_rate") @db.Decimal(10, 2)
 productCategoryScope ProductCategoryScope @default(BOTH) @map("product_category_scope")
+isTeaShop            Boolean              @default(false) @map("is_tea_shop")
 emailVerified       Boolean   @default(false) @map("email_verified")
 mfaEnabled          Boolean   @default(false) @map("mfa_enabled")
 mfaSecret           String?   @map("mfa_secret")
@@ -139,6 +146,8 @@ unitsPerCrate       Int             @default(24) @map("units_per_crate")
 purchasePrice       Decimal         @default(0.00) @map("purchase_price") @db.Decimal(12, 2)
 retailerPrice       Decimal         @map("retailer_price") @db.Decimal(12, 2)
 customerPrice       Decimal         @map("customer_price") @db.Decimal(12, 2)
+unregisteredPrice   Decimal         @default(0.00) @map("unregistered_price") @db.Decimal(12, 2)
+teaShopPrice        Decimal         @default(0.00) @map("tea_shop_price") @db.Decimal(12, 2)
 gstPercentage       Decimal         @default(0.00) @map("gst_percentage") @db.Decimal(5, 2)
 godownStockQty      Int             @default(0) @map("godown_stock_qty")
 imageUrl            String?         @map("image_url")
@@ -228,6 +237,10 @@ dseId               String?     @map("dse_id")
 deliveryDate        DateTime    @map("delivery_date")
 status              OrderStatus @default(INDENTED)
 isGstBill           Boolean     @default(false) @map("is_gst_bill")
+saleChannel         SaleChannel @default(RETAILER) @map("sale_channel")
+isUnregistered      Boolean     @default(false) @map("is_unregistered")
+buyerName           String?     @map("buyer_name") @db.VarChar(120)
+buyerPhone          String?     @map("buyer_phone") @db.VarChar(20)
 previousDueSnapshot Decimal     @default(0.00) @map("previous_due_snapshot") @db.Decimal(14, 2)
 taxableSubtotal     Decimal     @default(0.00) @map("taxable_subtotal") @db.Decimal(14, 2)
 gstAmount           Decimal     @default(0.00) @map("gst_amount") @db.Decimal(14, 2)
